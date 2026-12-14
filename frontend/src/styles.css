@@ -1254,11 +1254,22 @@ tbody tr { content-visibility: auto; contain-intrinsic-size: auto 36px; }
 
 .carteira-folha-caixa span { font-size: 9px; text-transform: uppercase; color: #555; letter-spacing: 0.5px; }
 
+/* Moldura da folha: tabela sem aparência própria, só para o <tfoot> (assinaturas) se repetir no pé
+   de cada página impressa. Neutraliza as regras globais de table/td/tr do app. */
+.carteira-pagina { width: 100%; border-collapse: collapse; font-size: inherit; color: inherit; }
+.carteira-pagina > tbody > tr > td,
+.carteira-pagina > tfoot > tr > td { padding: 0; border: none; vertical-align: top; }
+.carteira-pagina > tbody > tr,
+.carteira-pagina > tfoot > tr { content-visibility: visible; contain-intrinsic-size: none; transition: none; }
+.carteira-pagina > tbody > tr:hover { background: transparent; }
+.carteira-pagina > tfoot { display: table-footer-group; }
+.carteira-pagina > tfoot > tr { break-inside: avoid; page-break-inside: avoid; }
+
 .carteira-folha-assinaturas {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 24px;
-  margin-top: 36px;
+  padding-top: 34px;
   text-align: center;
   font-size: 10px;
   color: #444;
@@ -1266,15 +1277,6 @@ tbody tr { content-visibility: auto; contain-intrinsic-size: auto 36px; }
 }
 
 .carteira-linha-assinatura { border-top: 1px solid #111; margin-bottom: 4px; }
-
-.carteira-folha-rodape {
-  margin-top: 18px;
-  padding-top: 6px;
-  border-top: 1px solid #ccc;
-  font-size: 9px;
-  color: #666;
-  text-align: center;
-}
 
 @media print {
   @page { size: A4 landscape; margin: 10mm; }

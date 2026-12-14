@@ -64,6 +64,35 @@ export function CarteiraImpressao({ carteira, preVisualizacao = false, onFechar 
       </div>
 
       <div className="carteira-folha">
+        {/* Tabela "moldura": o <tfoot> com as assinaturas é repetido pelo navegador no pé de CADA
+            página impressa, então toda folha A4 sai com o campo de assinatura. */}
+        <table className="carteira-pagina">
+          <tfoot>
+            <tr>
+              <td>
+                <div className="carteira-folha-assinaturas">
+                  {(equipe.length > 0 ? equipe : ["Técnico"]).map((pessoa) => (
+                    <div key={pessoa}>
+                      <div className="carteira-linha-assinatura" />
+                      {pessoa}
+                      {pessoa === responsavel ? " (responsável)" : ""}
+                    </div>
+                  ))}
+                  <div>
+                    <div className="carteira-linha-assinatura" />
+                    Responsável da loja
+                  </div>
+                  <div>
+                    <div className="carteira-linha-assinatura" />
+                    Data/hora de saída
+                  </div>
+                </div>
+              </td>
+            </tr>
+          </tfoot>
+          <tbody>
+            <tr>
+              <td>
         {preVisualizacao && <div className="carteira-tarja">PRÉ-VISUALIZAÇÃO — NÃO SALVA</div>}
 
         <header className="carteira-folha-cabecalho">
@@ -193,29 +222,10 @@ export function CarteiraImpressao({ carteira, preVisualizacao = false, onFechar 
         <div className="carteira-folha-caixa">
           <span>Observações do técnico / peças utilizadas</span>
         </div>
-
-        <div className="carteira-folha-assinaturas">
-          {(equipe.length > 0 ? equipe : ["Técnico"]).map((pessoa) => (
-            <div key={pessoa}>
-              <div className="carteira-linha-assinatura" />
-              {pessoa}
-              {pessoa === responsavel ? " (responsável)" : ""}
-            </div>
-          ))}
-          <div>
-            <div className="carteira-linha-assinatura" />
-            Responsável da loja
-          </div>
-          <div>
-            <div className="carteira-linha-assinatura" />
-            Data/hora de saída
-          </div>
-        </div>
-
-        <footer className="carteira-folha-rodape">
-          {preVisualizacao ? "Pré-visualização" : carteira.id} · Ao retornar, entregue esta folha ao PCM para dar baixa nas
-          atividades.
-        </footer>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </div>,
     document.body
