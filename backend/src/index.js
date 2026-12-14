@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { indicadoresRouter } from "./routes/indicadores.js";
 import { pcmRouter } from "./routes/pcm.js";
 import { carteirasRouter } from "./routes/carteiras.js";
+import { frotaRouter } from "./routes/frota.js";
 import { basicAuth } from "./middleware/basicAuth.js";
 import { inicializar as inicializarPrioridades } from "./services/prioridades.js";
 import { inicializar as inicializarConfiguracaoEquipamentos } from "./services/configuracaoEquipamentos.js";
@@ -14,6 +15,7 @@ import { inicializar as inicializarConfiguracaoIndicadores } from "./services/co
 import { inicializar as inicializarPcmPessoas } from "./services/pcmPessoas.js";
 import { inicializar as inicializarPcmAtribuicoes } from "./services/pcmAtribuicoes.js";
 import { inicializar as inicializarCarteiras } from "./services/carteiras.js";
+import { inicializar as inicializarFrota } from "./services/frota.js";
 import { inicializarPersistencia as inicializarPersistenciaHistorico } from "./services/historicoChamado.js";
 import { carregarChamadosEnriquecidos } from "./services/enriquecimento.js";
 
@@ -33,6 +35,7 @@ app.use(basicAuth);
 app.use("/api", indicadoresRouter);
 app.use("/api", pcmRouter);
 app.use("/api", carteirasRouter);
+app.use("/api", frotaRouter);
 
 // Serve o build do frontend (frontend/dist) a partir do mesmo processo Express — um único
 // serviço no Render cobre API e estáticos. Se frontend/dist ainda não existir (build não
@@ -76,6 +79,7 @@ try {
     inicializarPcmPessoas(),
     inicializarPcmAtribuicoes(),
     inicializarCarteiras(),
+    inicializarFrota(),
   ]);
 } catch (error) {
   console.error("Falha ao inicializar configurações a partir do Supabase:", error);
