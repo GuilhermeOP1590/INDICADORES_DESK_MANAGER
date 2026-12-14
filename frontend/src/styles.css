@@ -963,6 +963,16 @@ tbody tr { content-visibility: auto; contain-intrinsic-size: auto 36px; }
 .carteira-filtro-periodo { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
 .carteira-filtro-periodo input[type="date"] { padding: 4px 6px; }
 .carteira-contagem-filtro { margin: 0 0 6px; font-size: 12px; color: var(--text-secondary); }
+.carteira-niveis-sla { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; }
+.carteira-niveis-sla-titulo { font-size: 12px; color: var(--text-secondary); margin-right: 2px; }
+.carteira-chip-sla { border: 1px solid var(--border); border-left: 4px solid var(--text-secondary); background: var(--surface-1); color: inherit; border-radius: 6px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+.carteira-chip-sla.sla-nivel-1 { border-left-color: var(--sla-nivel-1); }
+.carteira-chip-sla.sla-nivel-2 { border-left-color: var(--sla-nivel-2); }
+.carteira-chip-sla.sla-nivel-3 { border-left-color: var(--sla-nivel-3); }
+.carteira-chip-sla.sla-nivel-4 { border-left-color: var(--sla-nivel-4); }
+.carteira-chip-sla.sla-nivel-5 { border-left-color: var(--sla-nivel-5); }
+.carteira-chip-sla.ativo { border-color: var(--text-primary, currentColor); box-shadow: inset 0 0 0 1px currentColor; font-weight: 600; }
+.carteira-chip-sla:disabled { opacity: 0.45; cursor: default; }
 
 /* Calendário semanal da programação (montagem da carteira) */
 .semana-prog { border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); padding: 10px 12px; margin-bottom: 14px; }

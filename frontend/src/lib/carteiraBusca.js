@@ -39,3 +39,9 @@ export function urgenciaCombina(urgencia, filtro) {
   if (filtro === "urgentes") return urgencia === "Crítica" || urgencia === "Alta";
   return urgencia === filtro;
 }
+
+// niveis: Set dos níveis de SLA marcados (1..5 e "sem" = chamado sem nível). Vazio = todos.
+export function nivelSlaCombina(nivel, niveis) {
+  if (!niveis || niveis.size === 0) return true;
+  return niveis.has(nivel ?? "sem");
+}

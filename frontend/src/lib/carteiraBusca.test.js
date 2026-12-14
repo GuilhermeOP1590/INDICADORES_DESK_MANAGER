@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chamadoCombinaBusca, chamadoNoPeriodo, urgenciaCombina, normalizarTexto } from "./carteiraBusca.js";
+import { chamadoCombinaBusca, chamadoNoPeriodo, urgenciaCombina, nivelSlaCombina, normalizarTexto } from "./carteiraBusca.js";
 
 const chamado = {
   codChamado: "1126-001490",
@@ -61,4 +61,13 @@ test("urgenciaCombina: todas, sem urgência ou uma urgência específica", () =>
   assert.equal(urgenciaCombina("Crítica", "urgentes"), true);
   assert.equal(urgenciaCombina("Alta", "urgentes"), true);
   assert.equal(urgenciaCombina("Média", "urgentes"), false);
+});
+
+test("nivelSlaCombina: vazio = todos; senão só os níveis marcados (e 'sem' para sem nível)", () => {
+  assert.equal(nivelSlaCombina(3, new Set()), true);
+  assert.equal(nivelSlaCombina(null, new Set()), true);
+  assert.equal(nivelSlaCombina(1, new Set([1, 2])), true);
+  assert.equal(nivelSlaCombina(3, new Set([1, 2])), false);
+  assert.equal(nivelSlaCombina(null, new Set([1])), false);
+  assert.equal(nivelSlaCombina(null, new Set(["sem"])), true);
 });

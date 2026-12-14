@@ -107,6 +107,8 @@ carteirasRouter.get("/carteiras/chamados-abertos", async (req, res) => {
           descricaoAbertura: c.descricaoAbertura ?? null,
           ics: historicoMap.get(c.Chave)?.ics ?? [],
           urgencia: efetiva.urgencia ?? null,
+          slaNivel: c.slaNivel ?? null,
+          slaNivelLabel: c.slaNivelLabel ?? null,
           dataPrevista: efetiva.dataPrevistaSolucao ?? null,
           pessoaAtual: efetiva.pessoa ?? null,
           emCarteira: emCarteira.get(c.CodChamado) ?? null,

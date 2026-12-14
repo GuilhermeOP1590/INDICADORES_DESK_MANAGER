@@ -16,7 +16,7 @@ import { SemanaProgramacao } from "./SemanaProgramacao.jsx";
 import { SortableTh } from "../SortableTh.jsx";
 import { useSort } from "../../lib/useSort.js";
 import { formatBR, formatISO } from "../../lib/datas.js";
-import { chamadoCombinaBusca, chamadoNoPeriodo, urgenciaCombina } from "../../lib/carteiraBusca.js";
+import { chamadoCombinaBusca, chamadoNoPeriodo, nivelSlaCombina, urgenciaCombina } from "../../lib/carteiraBusca.js";
 import { STATUS_PECA_NA_LOJA, URGENCIAS } from "./constantes.js";
 
 // Mesma ordem da folha gerada pelo backend (GET /carteiras/:id) — usada só na pré-visualização,
@@ -37,6 +37,9 @@ function ordenarParaImpressao(itens) {
 // Nova carteira
 // ---------------------------------------------------------------------------------------------
 
+// Nomes padrão do Desk (usados quando a loja não tem chamado naquele nível).
+const NOMES_NIVEL_SLA = { 1: "Muito Alta", 2: "Alta", 3: "Moderada", 4: "Baixa", 5: "Planejada" };
+
 export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) {
   const [lojas, setLojas] = useState({ status: "loading", lista: [], error: null });
   const [tecnicos, setTecnicos] = useState([]);
@@ -48,6 +51,7 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
   const [filtroUrgencia, setFiltroUrgencia] = useState("");
   const [abertoDe, setAbertoDe] = useState("");
   const [abertoAte, setAbertoAte] = useState("");
+  const [niveisSla, setNiveisSla] = useState(() => new Set()); // níveis de SLA marcados (vazio = todos)
   const [expandidos, setExpandidos] = useState(() => new Set());
   const [selecionados, setSelecionados] = useState(() => new Set());
   const [edicoes, setEdicoes] = useState({}); // codChamado -> { urgencia?, prazo? }
@@ -116,6 +120,7 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
     setFiltroUrgencia("");
     setAbertoDe("");
     setAbertoAte("");
+    setNiveisSla(new Set());
     setExpandidos(new Set());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loja]);
@@ -149,10 +154,33 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
           (!filtroStatus || c.status === filtroStatus) &&
           urgenciaCombina(edicoes[c.codChamado]?.urgencia ?? c.urgencia, filtroUrgencia) &&
           chamadoNoPeriodo(c, abertoDe, abertoAte) &&
+          nivelSlaCombina(c.slaNivel, niveisSla) &&
           chamadoCombinaBusca(c, busca)
       ),
-    [chamados.lista, filtroArea, filtroStatus, filtroUrgencia, abertoDe, abertoAte, edicoes, busca]
+    [chamados.lista, filtroArea, filtroStatus, filtroUrgencia, abertoDe, abertoAte, niveisSla, edicoes, busca]
   );
+
+  // Contagem por nível de SLA da loja (sem os outros filtros), para os chips.
+  const contagemNiveis = useMemo(() => {
+    const mapa = new Map();
+    for (const c of chamados.lista) {
+      const chave = c.slaNivel ?? "sem";
+      const atual = mapa.get(chave) || { nivel: chave, label: c.slaNivelLabel ?? null, qtd: 0 };
+      atual.qtd += 1;
+      if (!atual.label && c.slaNivelLabel) atual.label = c.slaNivelLabel;
+      mapa.set(chave, atual);
+    }
+    return mapa;
+  }, [chamados.lista]);
+
+  function alternarNivelSla(nivel) {
+    setNiveisSla((atual) => {
+      const novo = new Set(atual);
+      if (novo.has(nivel)) novo.delete(nivel);
+      else novo.add(nivel);
+      return novo;
+    });
+  }
 
   const { sorted, sortKey, sortDir, toggleSort } = useSort(filtrados, "diasEmAberto", "desc");
 
@@ -361,7 +389,7 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
             até
             <input type="date" value={abertoAte} min={abertoDe || undefined} onChange={(e) => setAbertoAte(e.target.value)} disabled={!loja} />
           </label>
-          {(filtroArea || filtroStatus || filtroUrgencia || abertoDe || abertoAte || busca) && (
+          {(filtroArea || filtroStatus || filtroUrgencia || abertoDe || abertoAte || niveisSla.size > 0 || busca) && (
             <button
               type="button"
               className="refresh-btn"
@@ -371,6 +399,7 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
                 setFiltroUrgencia("");
                 setAbertoDe("");
                 setAbertoAte("");
+                setNiveisSla(new Set());
                 setBusca("");
               }}
             >
@@ -405,6 +434,29 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
 
         {loja && chamados.status === "ready" && (
           <div className="panel full-width">
+            <div className="carteira-niveis-sla" role="group" aria-label="Filtrar por nível de SLA">
+              <span className="carteira-niveis-sla-titulo">Nível de SLA:</span>
+              {[1, 2, 3, 4, 5, "sem"].map((nivel) => {
+                const dados = contagemNiveis.get(nivel);
+                if (nivel === "sem" && !dados) return null;
+                const ativo = niveisSla.has(nivel);
+                const nome = dados?.label ?? NOMES_NIVEL_SLA[nivel];
+                const rotulo = nivel === "sem" ? "Sem nível" : `Nível ${nivel} — ${nome}`;
+                return (
+                  <button
+                    key={nivel}
+                    type="button"
+                    className={`carteira-chip-sla ${nivel === "sem" ? "" : `sla-nivel-${nivel}`} ${ativo ? "ativo" : ""}`}
+                    aria-pressed={ativo}
+                    disabled={!dados}
+                    onClick={() => alternarNivelSla(nivel)}
+                    title={ativo ? "Clique para tirar do filtro" : "Clique para filtrar (dá para marcar vários)"}
+                  >
+                    {rotulo} <strong>{dados?.qtd ?? 0}</strong>
+                  </button>
+                );
+              })}
+            </div>
             <p className="carteira-contagem-filtro">
               Mostrando <strong>{filtrados.length}</strong> de {chamados.lista.length} chamado(s) abertos
               {filtrados.length < chamados.lista.length ? " (filtrados)" : ""}
@@ -417,6 +469,7 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
                   <SortableTh label="Assunto" sortKeyName="assunto" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                   <SortableTh label="Área" sortKeyName="especialidade" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                   <SortableTh label="Status" sortKeyName="status" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+                  <SortableTh label="SLA" sortKeyName="slaNivel" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                   <th>Urgência</th>
                   <th>Prazo</th>
                   <SortableTh label="Dias" sortKeyName="diasEmAberto" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} className="num" />
@@ -459,6 +512,15 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
                           {c.status === STATUS_PECA_NA_LOJA && <span className="carteira-selo carteira-selo-peca carteira-selo-inline">peça na loja</span>}
                         </td>
                         <td>
+                          {c.slaNivel ? (
+                            <span className={`badge-nivel sla-nivel-${c.slaNivel}`} title={c.slaNivelLabel ?? ""}>
+                              N{c.slaNivel}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td>
                           <select
                             className={faltaUrgencia ? "carteira-campo-invalido" : ""}
                             value={urgenciaDe(c)}
@@ -485,7 +547,7 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
                       </tr>
                       {aberto && (
                         <tr className="carteira-linha-detalhe">
-                          <td colSpan={8}>
+                          <td colSpan={9}>
                             <div className="carteira-detalhe">
                               <div className="carteira-detalhe-meta">
                                 {c.dataCriacao && (
