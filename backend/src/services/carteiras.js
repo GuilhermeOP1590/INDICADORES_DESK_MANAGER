@@ -8,7 +8,7 @@ const CHAVE = "carteiras_trabalho";
 const PADRAO = { carteiras: [] };
 
 export const URGENCIAS_CARTEIRA = ["Crítica", "Alta", "Média", "Baixa"];
-export const SITUACOES_CARTEIRA = ["Emitida", "Em campo", "Baixada"];
+export const SITUACOES_CARTEIRA = ["Pendente", "Em andamento", "Concluída"];
 export const RESULTADOS_ITEM = ["Concluído", "Pendente", "Não executado"];
 export const STATUS_PECA_NA_LOJA = "Peça Enviada para Loja";
 
@@ -125,7 +125,7 @@ export function usoDosVeiculos(carteiras, dataVisita, abertos) {
 }
 
 // "CT-<ano>-<0001>" — sequência reinicia a cada ano; usa o maior número já emitido no ano (não
-// a quantidade), pra não repetir número depois que uma carteira "Emitida" é excluída.
+// a quantidade), pra não repetir número depois que uma carteira Pendente é excluída.
 export function proximoNumero(carteiras, ano) {
   const prefixo = `CT-${ano}-`;
   let maior = 0;
@@ -157,22 +157,23 @@ export function ordenarItensCarteira(itens) {
   });
 }
 
-// codChamado -> { id, tecnico } para todo chamado que está numa carteira ainda não baixada.
-export function chamadosEmCarteiraAberta(carteiras) {
+// codChamado -> { id, tecnico } para todo chamado preso em carteira: item ativo (não devolvido)
+// cujo chamado ainda está aberto no Desk. `abertos` = Set de CodChamado abertos.
+export function chamadosEmCarteiraAberta(carteiras, abertos) {
   const mapa = new Map();
   for (const carteira of carteiras) {
-    if (carteira.situacao === "Baixada") continue;
     for (const item of carteira.itens) {
+      if (ehDevolvido(item) || !abertos.has(item.codChamado)) continue;
       if (!mapa.has(item.codChamado)) mapa.set(item.codChamado, { id: carteira.id, tecnico: carteira.tecnico });
     }
   }
   return mapa;
 }
 
-// Quais dos códigos pedidos já estão em outra carteira não baixada — [{ codChamado, id, tecnico }].
-export function detectarDuplicidade(carteiras, codigos) {
-  const emAberto = chamadosEmCarteiraAberta(carteiras);
-  return codigos.filter((cod) => emAberto.has(cod)).map((cod) => ({ codChamado: cod, ...emAberto.get(cod) }));
+// Quais dos códigos pedidos já estão presos em outra carteira — [{ codChamado, id, tecnico }].
+export function detectarDuplicidade(carteiras, codigos, abertos) {
+  const presos = chamadosEmCarteiraAberta(carteiras, abertos);
+  return codigos.filter((cod) => presos.has(cod)).map((cod) => ({ codChamado: cod, ...presos.get(cod) }));
 }
 
 // Acrescenta "[CT-xxxx] <obs>" à observação existente do PCM, sem apagar o que já havia e sem
@@ -187,8 +188,9 @@ export function mesclarObservacao(existente, idCarteira, nova) {
   return base ? `${base} | ${marcacao}` : marcacao;
 }
 
-// Registra os resultados informados (itens não citados ficam como estão). A carteira vira
-// "Baixada" quando todos os itens têm resultado; baixadaEm marca esse momento.
+// Registra os resultados informados (itens não citados ficam como estão). Item que passa a
+// devolvido (Pendente/Não executado) ganha devolvidoEm; se voltar a "Concluído", perde. A
+// situação da carteira não é mais gravada — é derivada do Desk (derivarSituacao).
 export function aplicarBaixa(carteira, resultados, agoraIso = new Date().toISOString()) {
   const porCodigo = new Map(resultados.map((r) => [r.codChamado, r]));
 
@@ -196,16 +198,42 @@ export function aplicarBaixa(carteira, resultados, agoraIso = new Date().toISOSt
     const r = porCodigo.get(item.codChamado);
     if (!r) return item;
     const resultado = RESULTADOS_ITEM.includes(r.resultado) ? r.resultado : null;
-    return { ...item, resultado, motivo: resultado && resultado !== "Concluído" ? (r.motivo ?? "").trim() : "" };
+    const atualizado = { ...item, resultado, motivo: resultado && resultado !== "Concluído" ? (r.motivo ?? "").trim() : "" };
+    atualizado.devolvidoEm = ehDevolvido(atualizado) ? item.devolvidoEm ?? agoraIso : null;
+    return atualizado;
   });
 
-  const todosComResultado = itens.length > 0 && itens.every((i) => i.resultado);
-  return {
-    ...carteira,
-    itens,
-    situacao: todosComResultado ? "Baixada" : carteira.situacao,
-    baixadaEm: todosComResultado ? carteira.baixadaEm ?? agoraIso : null,
-  };
+  return { ...carteira, itens };
+}
+
+// Situação a partir do Desk. Itens ativos = não devolvidos. Concluída quando nenhum item ativo
+// continua aberto (inclui o caso de todos devolvidos). `abertos` = Set de CodChamado abertos.
+export function derivarSituacao(carteira, abertos) {
+  const total = carteira.itens.length;
+  const ativos = carteira.itens.filter((i) => !ehDevolvido(i));
+  const resolvidos = ativos.filter((i) => !abertos.has(i.codChamado)).length;
+  const progresso = { total, ativos: ativos.length, resolvidos, devolvidos: total - ativos.length };
+
+  if (total > 0 && resolvidos === ativos.length) return { situacao: "Concluída", progresso };
+  const comBaixa = carteira.itens.some((i) => i.resultado);
+  if (carteira.emCampo || resolvidos > 0 || comBaixa) return { situacao: "Em andamento", progresso };
+  return { situacao: "Pendente", progresso };
+}
+
+// Itens que viraram devolvidos nesta baixa (para registrar no PCM).
+export function itensRecemDevolvidos(antes, depois) {
+  const eraDevolvido = new Map(antes.itens.map((i) => [i.codChamado, ehDevolvido(i)]));
+  return depois.itens.filter((i) => ehDevolvido(i) && !eraDevolvido.get(i.codChamado));
+}
+
+// Proteção: um item devolvido não pode voltar a "Concluído" se o chamado já entrou em outra
+// carteira (senão ficaria em duas). Devolve os conflitos [{ codChamado, id, tecnico }].
+export function itensReativadosEmConflito(carteira, resultados, outrasCarteiras, abertos) {
+  const presos = chamadosEmCarteiraAberta(outrasCarteiras, abertos);
+  const devolvidos = new Set(carteira.itens.filter(ehDevolvido).map((i) => i.codChamado));
+  return resultados
+    .filter((r) => devolvidos.has(r.codChamado) && r.resultado === "Concluído" && presos.has(r.codChamado))
+    .map((r) => ({ codChamado: r.codChamado, ...presos.get(r.codChamado) }));
 }
 
 // Contagem por resultado — usada na listagem resumida.
@@ -278,10 +306,8 @@ export function montarCarteira(dados, { id, grupo, chamadoPorCodigo, veiculo = n
     veiculo: veiculo ? { id: veiculo.id, placa: veiculo.placa, modelo: veiculo.modelo } : null,
     dataVisita: dados.dataVisita,
     orientacoes: (dados.orientacoes ?? "").trim(),
-    situacao: "Emitida",
     emCampo: false,
     criadaEm: agoraIso,
-    baixadaEm: null,
     itens: dados.itens.map((item) => {
       const chamado = chamadoPorCodigo.get(item.codChamado);
       return {

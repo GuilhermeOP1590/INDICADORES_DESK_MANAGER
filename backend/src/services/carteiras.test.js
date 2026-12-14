@@ -4,11 +4,14 @@ import {
   aplicarBaixa,
   chamadosEmCarteiraAberta,
   contarResultados,
+  derivarSituacao,
   detectarDuplicidade,
   ehDevolvido,
   mesclarObservacao,
   montarCarteira,
   normalizarCarteira,
+  itensReativadosEmConflito,
+  itensRecemDevolvidos,
   normalizarEntradaEquipe,
   ordenarItensCarteira,
   proximoNumero,
@@ -44,22 +47,26 @@ test("ordenarItensCarteira: urgência, depois peça na loja, depois dias em aber
   assert.equal(itens[0].codChamado, "A", "não muta o array de entrada");
 });
 
-test("chamadosEmCarteiraAberta ignora carteiras baixadas", () => {
+test("chamadosEmCarteiraAberta: só itens ativos (não devolvidos) com chamado aberto", () => {
+  const abertos = new Set(["X", "Y", "Z", "W"]);
   const carteiras = [
-    { id: "CT-2026-0001", tecnico: "Ana", situacao: "Emitida", itens: [item("X")] },
-    { id: "CT-2026-0002", tecnico: "Bia", situacao: "Baixada", itens: [item("Y")] },
-    { id: "CT-2026-0003", tecnico: "Caio", situacao: "Em campo", itens: [item("Z")] },
+    normalizarCarteira({ id: "CT-2026-0001", tecnico: "Ana", itens: [item("X")] }),
+    normalizarCarteira({ id: "CT-2026-0002", tecnico: "Bia", itens: [item("Y", { resultado: "Pendente" })] }),
+    normalizarCarteira({ id: "CT-2026-0003", tecnico: "Caio", itens: [item("Z", { resultado: "Concluído" })] }),
+    normalizarCarteira({ id: "CT-2026-0004", tecnico: "Davi", itens: [item("F")] }),
   ];
-  const mapa = chamadosEmCarteiraAberta(carteiras);
+  const mapa = chamadosEmCarteiraAberta(carteiras, abertos);
   assert.deepEqual(mapa.get("X"), { id: "CT-2026-0001", tecnico: "Ana" });
-  assert.equal(mapa.has("Y"), false);
-  assert.deepEqual(mapa.get("Z"), { id: "CT-2026-0003", tecnico: "Caio" });
+  assert.equal(mapa.has("Y"), false, "devolvido fica livre");
+  assert.deepEqual(mapa.get("Z"), { id: "CT-2026-0003", tecnico: "Caio" }, "baixa Concluído sem fechar no Desk ainda prende");
+  assert.equal(mapa.has("F"), false, "chamado já fechado no Desk");
 });
 
-test("detectarDuplicidade lista só os códigos que já estão em carteira não baixada", () => {
-  const carteiras = [{ id: "CT-2026-0001", tecnico: "Ana", situacao: "Em campo", itens: [item("X")] }];
-  assert.deepEqual(detectarDuplicidade(carteiras, ["X", "W"]), [{ codChamado: "X", id: "CT-2026-0001", tecnico: "Ana" }]);
-  assert.deepEqual(detectarDuplicidade(carteiras, ["W"]), []);
+test("detectarDuplicidade lista só os códigos presos em outra carteira", () => {
+  const abertos = new Set(["X", "W"]);
+  const carteiras = [normalizarCarteira({ id: "CT-2026-0001", tecnico: "Ana", itens: [item("X")] })];
+  assert.deepEqual(detectarDuplicidade(carteiras, ["X", "W"], abertos), [{ codChamado: "X", id: "CT-2026-0001", tecnico: "Ana" }]);
+  assert.deepEqual(detectarDuplicidade(carteiras, ["W"], abertos), []);
 });
 
 test("mesclarObservacao preserva a existente, acrescenta a marcação e não duplica", () => {
@@ -71,31 +78,38 @@ test("mesclarObservacao preserva a existente, acrescenta a marcação e não dup
   assert.equal(mesclarObservacao(null, "CT-2026-0001", ""), "");
 });
 
-test("aplicarBaixa parcial mantém a situação; completa vira Baixada com baixadaEm", () => {
-  const carteira = { id: "CT-2026-0001", situacao: "Em campo", baixadaEm: null, itens: [item("A"), item("B")] };
+test("aplicarBaixa grava resultado/motivo, marca devolvidoEm e não mexe na situação", () => {
+  const carteira = { id: "CT-2026-0001", situacao: "Emitida", emCampo: true, itens: [item("A"), item("B")] };
 
-  const parcial = aplicarBaixa(carteira, [{ codChamado: "A", resultado: "Concluído", motivo: "ignorado" }], "2026-12-14T10:00:00.000Z");
-  assert.equal(parcial.situacao, "Em campo");
-  assert.equal(parcial.baixadaEm, null);
-  assert.equal(parcial.itens[0].resultado, "Concluído");
-  assert.equal(parcial.itens[0].motivo, "", "concluído não guarda motivo");
-  assert.equal(carteira.itens[0].resultado, null, "não muta a carteira original");
-
-  const completa = aplicarBaixa(
-    parcial,
-    [{ codChamado: "B", resultado: "Pendente", motivo: " Sem peça " }],
+  const depois = aplicarBaixa(
+    carteira,
+    [
+      { codChamado: "A", resultado: "Concluído", motivo: "ignorado" },
+      { codChamado: "B", resultado: "Pendente", motivo: " Sem peça " },
+    ],
     "2026-12-14T11:00:00.000Z"
   );
-  assert.equal(completa.situacao, "Baixada");
-  assert.equal(completa.baixadaEm, "2026-12-14T11:00:00.000Z");
-  assert.equal(completa.itens[1].motivo, "Sem peça");
+  assert.equal(depois.situacao, "Emitida");
+  assert.equal(depois.emCampo, true);
+  assert.equal(depois.itens[0].resultado, "Concluído");
+  assert.equal(depois.itens[0].motivo, "", "concluído não guarda motivo");
+  assert.equal(depois.itens[0].devolvidoEm, null);
+  assert.equal(depois.itens[1].motivo, "Sem peça");
+  assert.equal(depois.itens[1].devolvidoEm, "2026-12-14T11:00:00.000Z");
+  assert.equal(carteira.itens[1].resultado, null, "não muta a carteira original");
+
+  const denovo = aplicarBaixa(depois, [{ codChamado: "B", resultado: "Não executado", motivo: "Outro" }], "2026-12-15T00:00:00.000Z");
+  assert.equal(denovo.itens[1].devolvidoEm, "2026-12-14T11:00:00.000Z", "continua devolvido: mantém a data original");
+
+  const reativado = aplicarBaixa(denovo, [{ codChamado: "B", resultado: "Concluído" }]);
+  assert.equal(reativado.itens[1].devolvidoEm, null);
 });
 
 test("aplicarBaixa descarta resultado inválido", () => {
-  const carteira = { id: "X", situacao: "Emitida", baixadaEm: null, itens: [item("A")] };
+  const carteira = { id: "X", itens: [item("A")] };
   const depois = aplicarBaixa(carteira, [{ codChamado: "A", resultado: "Talvez" }]);
   assert.equal(depois.itens[0].resultado, null);
-  assert.equal(depois.situacao, "Emitida");
+  assert.equal(depois.itens[0].devolvidoEm, null);
 });
 
 test("contarResultados", () => {
@@ -183,7 +197,7 @@ test("montarCarteira usa a data da visita como prazo padrão, grava equipe, resp
       agoraIso: "2026-12-14T00:00:00.000Z",
     }
   );
-  assert.equal(carteira.situacao, "Emitida");
+  assert.equal("situacao" in carteira, false);
   assert.equal(carteira.emCampo, false);
   assert.deepEqual(carteira.equipe, ["Ana", "João"]);
   assert.equal(carteira.responsavel, "Ana");
@@ -250,4 +264,89 @@ test("usoDosVeiculos: mesma data, só carteiras com item ativo ainda aberto no D
   assert.deepEqual(uso.get("VEI-1"), [{ id: "CT-1", loja: "Loja 1" }, { id: "CT-2", loja: "Loja 2" }]);
   assert.equal(uso.has("VEI-2"), false, "CT-4 já concluída (C não está aberto)");
   assert.equal(uso.has("VEI-3"), false, "CT-5 só tem item devolvido");
+});
+
+test("derivarSituacao: Pendente → Em andamento → Concluída", () => {
+  const base = { id: "CT-1", emCampo: false, itens: [item("A"), item("B")] };
+  const todosAbertos = new Set(["A", "B"]);
+
+  assert.deepEqual(derivarSituacao(base, todosAbertos), {
+    situacao: "Pendente",
+    progresso: { total: 2, ativos: 2, resolvidos: 0, devolvidos: 0 },
+  });
+  assert.equal(derivarSituacao({ ...base, emCampo: true }, todosAbertos).situacao, "Em andamento");
+  assert.equal(derivarSituacao(base, new Set(["B"])).situacao, "Em andamento", "um resolvido no Desk");
+  assert.equal(
+    derivarSituacao({ ...base, itens: [item("A", { resultado: "Concluído" }), item("B")] }, todosAbertos).situacao,
+    "Em andamento",
+    "baixa registrada, ainda aberto no Desk"
+  );
+  assert.deepEqual(derivarSituacao(base, new Set()), {
+    situacao: "Concluída",
+    progresso: { total: 2, ativos: 2, resolvidos: 2, devolvidos: 0 },
+  });
+});
+
+test("derivarSituacao: devolvidos não seguram a conclusão; todos devolvidos = Concluída", () => {
+  const umDevolvido = { id: "CT-1", emCampo: false, itens: [item("A"), item("B", { resultado: "Pendente" })] };
+  assert.deepEqual(derivarSituacao(umDevolvido, new Set(["B"])), {
+    situacao: "Concluída",
+    progresso: { total: 2, ativos: 1, resolvidos: 1, devolvidos: 1 },
+  });
+  assert.equal(derivarSituacao(umDevolvido, new Set(["A", "B"])).situacao, "Em andamento");
+
+  const todosDevolvidos = { id: "CT-2", emCampo: true, itens: [item("A", { resultado: "Pendente" }), item("B", { resultado: "Não executado" })] };
+  assert.deepEqual(derivarSituacao(todosDevolvidos, new Set(["A", "B"])), {
+    situacao: "Concluída",
+    progresso: { total: 2, ativos: 0, resolvidos: 0, devolvidos: 2 },
+  });
+});
+
+test("derivarSituacao: carteira sem itens fica Pendente", () => {
+  assert.equal(derivarSituacao({ id: "CT-1", emCampo: false, itens: [] }, new Set()).situacao, "Pendente");
+});
+
+test("itensRecemDevolvidos: só os que passaram a devolvido nesta baixa", () => {
+  const antes = { itens: [item("A"), item("B", { resultado: "Pendente" }), item("C")] };
+  const depois = {
+    itens: [item("A", { resultado: "Não executado" }), item("B", { resultado: "Pendente" }), item("C", { resultado: "Concluído" })],
+  };
+  assert.deepEqual(itensRecemDevolvidos(antes, depois).map((i) => i.codChamado), ["A"]);
+});
+
+test("itensReativadosEmConflito: devolvido → Concluído recusado se o chamado já está em outra carteira", () => {
+  const abertos = new Set(["A", "B"]);
+  const carteira = normalizarCarteira({ id: "CT-1", tecnico: "Ana", itens: [item("A", { resultado: "Pendente" }), item("B", { resultado: "Pendente" })] });
+  const outras = [normalizarCarteira({ id: "CT-2", tecnico: "Bia", itens: [item("A")] })];
+
+  assert.deepEqual(
+    itensReativadosEmConflito(carteira, [{ codChamado: "A", resultado: "Concluído" }, { codChamado: "B", resultado: "Concluído" }], outras, abertos),
+    [{ codChamado: "A", id: "CT-2", tecnico: "Bia" }]
+  );
+  assert.deepEqual(
+    itensReativadosEmConflito(carteira, [{ codChamado: "A", resultado: "Não executado" }], outras, abertos),
+    [],
+    "continuar devolvido não é reativação"
+  );
+});
+
+test("carteira legada Baixada: itens Pendente/Não executado contam como devolvidos e ficam livres", () => {
+  const abertos = new Set(["A", "B", "C"]);
+  const legada = normalizarCarteira({
+    id: "CT-2025-0009",
+    tecnico: "Ana",
+    situacao: "Baixada",
+    baixadaEm: "2025-12-01T00:00:00.000Z",
+    itens: [item("A", { resultado: "Pendente" }), item("B", { resultado: "Não executado" }), item("C", { resultado: "Concluído" })],
+  });
+  assert.equal(legada.emCampo, false);
+  const mapa = chamadosEmCarteiraAberta([legada], abertos);
+  assert.equal(mapa.has("A"), false);
+  assert.equal(mapa.has("B"), false);
+  assert.deepEqual(mapa.get("C"), { id: "CT-2025-0009", tecnico: "Ana" });
+  assert.deepEqual(derivarSituacao(legada, abertos), {
+    situacao: "Em andamento",
+    progresso: { total: 3, ativos: 1, resolvidos: 0, devolvidos: 2 },
+  });
+  assert.equal(derivarSituacao(legada, new Set(["A", "B"])).situacao, "Concluída");
 });

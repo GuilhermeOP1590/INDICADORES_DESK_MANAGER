@@ -15,8 +15,12 @@ import {
   chamadosEmCarteiraAberta,
   comTrava,
   contarResultados,
+  derivarSituacao,
   detectarDuplicidade,
+  ehDevolvido,
   inserirCarteira,
+  itensReativadosEmConflito,
+  itensRecemDevolvidos,
   lerCarteiras,
   mesclarObservacao,
   montarCarteira,
@@ -24,6 +28,7 @@ import {
   ordenarItensCarteira,
   proximoNumero,
   removerCarteira,
+  SITUACOES_CARTEIRA,
   substituirCarteira,
   textoObservacaoItem,
   usoDosVeiculos,
@@ -42,9 +47,12 @@ function codigosAbertos(chamados) {
   return new Set(chamadosAbertos(chamados).map((c) => c.CodChamado));
 }
 
-function resumo(carteira) {
+// Cabeçalho da carteira + situação/progresso derivados do Desk. O campo `situacao` antigo
+// (gravado nas carteiras legadas) é sobrescrito pelo derivado.
+function resumo(carteira, abertos) {
   const { itens, orientacoes, ...cabecalho } = carteira;
-  return { ...cabecalho, contagem: contarResultados(itens) };
+  const { situacao, progresso } = derivarSituacao(carteira, abertos);
+  return { ...cabecalho, situacao, progresso, contagem: contarResultados(itens) };
 }
 
 carteirasRouter.get("/carteiras/lojas", async (req, res) => {
@@ -80,7 +88,7 @@ carteirasRouter.get("/carteiras/chamados-abertos", async (req, res) => {
     const { chamados } = await carregarChamadosEnriquecidos({ forceRefresh });
     const daLoja = chamadosAbertos(chamados).filter((c) => c.cliente === loja);
     const historicoMap = await obterHistoricoEmLote(daLoja, { forceRefresh });
-    const emCarteira = chamadosEmCarteiraAberta(lerCarteiras());
+    const emCarteira = chamadosEmCarteiraAberta(lerCarteiras(), codigosAbertos(chamados));
     const agora = new Date();
 
     const linhas = daLoja
@@ -140,13 +148,30 @@ carteirasRouter.get("/carteiras/veiculos", async (req, res) => {
   }
 });
 
-carteirasRouter.get("/carteiras", (req, res) => {
-  const { situacao } = req.query;
-  let carteiras = lerCarteiras();
-  if (situacao) carteiras = carteiras.filter((c) => c.situacao === situacao);
+carteirasRouter.get("/carteiras", async (req, res) => {
+  try {
+    const { situacao, dataVisita } = req.query;
+    if (situacao && !SITUACOES_CARTEIRA.includes(situacao)) {
+      res.status(400).json({ erro: `Situação "${situacao}" inválida — use ${SITUACOES_CARTEIRA.join(", ")}` });
+      return;
+    }
+    const { chamados } = await carregarChamadosEnriquecidos({});
+    const abertos = codigosAbertos(chamados);
 
-  const lista = [...carteiras].sort((a, b) => (b.criadaEm ?? "").localeCompare(a.criadaEm ?? "")).map(resumo);
-  res.json({ carteiras: lista });
+    let resumos = lerCarteiras()
+      .filter((c) => !dataVisita || c.dataVisita === dataVisita)
+      .map((c) => resumo(c, abertos));
+
+    const totais = Object.fromEntries(SITUACOES_CARTEIRA.map((s) => [s, 0]));
+    for (const r of resumos) totais[r.situacao] += 1;
+
+    if (situacao) resumos = resumos.filter((r) => r.situacao === situacao);
+    resumos.sort((a, b) => (b.criadaEm ?? "").localeCompare(a.criadaEm ?? ""));
+    res.json({ carteiras: resumos, totais });
+  } catch (error) {
+    console.error(error);
+    res.status(502).json({ erro: error.message });
+  }
 });
 
 carteirasRouter.get("/carteiras/:id", async (req, res) => {
@@ -159,6 +184,7 @@ carteirasRouter.get("/carteiras/:id", async (req, res) => {
 
     const { chamados } = await carregarChamadosEnriquecidos({});
     const porCodigo = new Map(chamados.map((c) => [c.CodChamado, c]));
+    const abertos = codigosAbertos(chamados);
     const daCarteira = carteira.itens.map((i) => porCodigo.get(i.codChamado)).filter(Boolean);
     const historicoMap = await obterHistoricoEmLote(daCarteira);
     const agora = new Date();
@@ -172,10 +198,13 @@ carteirasRouter.get("/carteiras/:id", async (req, res) => {
         solicitante: c?.solicitante ?? null,
         ics: c ? historicoMap.get(c.Chave)?.ics ?? [] : [],
         diasEmAberto: c ? diasEmAberto(c.DataCriacao, agora) : null,
+        resolvido: !abertos.has(item.codChamado),
+        devolvido: ehDevolvido(item),
       };
     });
 
-    res.json({ ...carteira, itens: ordenarItensCarteira(itens), contagem: contarResultados(carteira.itens) });
+    const { situacao, progresso } = derivarSituacao(carteira, abertos);
+    res.json({ ...carteira, situacao, progresso, itens: ordenarItensCarteira(itens), contagem: contarResultados(carteira.itens) });
   } catch (error) {
     console.error(error);
     res.status(502).json({ erro: error.message });
@@ -203,7 +232,8 @@ carteirasRouter.post("/carteiras", async (req, res) => {
     const resultado = await comTrava(async () => {
       const duplicados = detectarDuplicidade(
         lerCarteiras(),
-        dados.itens.map((i) => i.codChamado)
+        dados.itens.map((i) => i.codChamado),
+        codigosAbertos(chamados)
       );
       if (duplicados.length > 0) return { conflito: duplicados };
 
@@ -246,23 +276,26 @@ carteirasRouter.post("/carteiras", async (req, res) => {
 carteirasRouter.put("/carteiras/:id/situacao", async (req, res) => {
   try {
     const { situacao } = req.body ?? {};
-    if (!["Emitida", "Em campo"].includes(situacao)) {
-      res.status(400).json({ erro: `Situação "${situacao}" inválida — use "Em campo" (a baixa é feita em /baixa)` });
+    if (situacao !== "Em campo") {
+      res.status(400).json({ erro: `Situação "${situacao}" inválida — só é possível marcar "Em campo"` });
       return;
     }
+    const { chamados } = await carregarChamadosEnriquecidos({});
+    const abertos = codigosAbertos(chamados);
 
     const resultado = await comTrava(async () => {
       const carteira = carteiraPorId(req.params.id);
       if (!carteira) return { status: 404, erro: `Carteira ${req.params.id} não encontrada` };
-      if (carteira.situacao === "Baixada") return { status: 400, erro: "Carteira já baixada" };
-      return { carteira: await substituirCarteira({ ...carteira, situacao, emCampo: situacao === "Em campo" }) };
+      const atual = derivarSituacao(carteira, abertos).situacao;
+      if (atual !== "Pendente") return { status: 400, erro: `Só carteira Pendente pode ir para campo (esta está "${atual}")` };
+      return { carteira: await substituirCarteira({ ...carteira, emCampo: true }) };
     });
 
     if (resultado.erro) {
       res.status(resultado.status).json({ erro: resultado.erro });
       return;
     }
-    res.json(resumo(resultado.carteira));
+    res.json(resumo(resultado.carteira, abertos));
   } catch (error) {
     console.error(error);
     res.status(500).json({ erro: error.message });
@@ -276,18 +309,47 @@ carteirasRouter.put("/carteiras/:id/baixa", async (req, res) => {
       res.status(400).json({ erro: "Informe os resultados dos itens" });
       return;
     }
+    const { chamados } = await carregarChamadosEnriquecidos({});
+    const abertos = codigosAbertos(chamados);
+    const porCodigo = new Map(chamados.map((c) => [c.CodChamado, c]));
 
     const resultado = await comTrava(async () => {
       const carteira = carteiraPorId(req.params.id);
       if (!carteira) return { status: 404, erro: `Carteira ${req.params.id} não encontrada` };
-      return { carteira: await substituirCarteira(aplicarBaixa(carteira, itens)) };
+
+      const outras = lerCarteiras().filter((c) => c.id !== carteira.id);
+      const conflitos = itensReativadosEmConflito(carteira, itens, outras, abertos);
+      if (conflitos.length > 0) {
+        const lista = conflitos.map((d) => `${d.codChamado} (${d.id} · ${d.tecnico})`).join(", ");
+        return { status: 409, erro: `Não dá para marcar como Concluído — o chamado já está em outra carteira: ${lista}` };
+      }
+
+      const nova = aplicarBaixa(carteira, itens);
+      await substituirCarteira(nova);
+
+      // Registra a devolução no PCM, preservando a atribuição (só quando há atribuição manual,
+      // que é o caso de todo item emitido em carteira).
+      for (const item of itensRecemDevolvidos(carteira, nova)) {
+        const chamado = porCodigo.get(item.codChamado);
+        if (!chamado || !abertos.has(item.codChamado)) continue;
+        const efetiva = resolverAtribuicaoEfetiva(chamado, atribuicaoDoChamado(item.codChamado), grupoDaPessoa);
+        if (efetiva.origem !== "pcm") continue;
+        await salvarAtribuicao(item.codChamado, {
+          pessoa: efetiva.pessoa,
+          grupo: efetiva.grupo,
+          urgencia: efetiva.urgencia,
+          dataPrevistaSolucao: efetiva.dataPrevistaSolucao,
+          observacao: mesclarObservacao(efetiva.observacao, carteira.id, `devolvido: ${item.motivo || "sem motivo"}`),
+        });
+      }
+      return { carteira: nova };
     });
 
     if (resultado.erro) {
       res.status(resultado.status).json({ erro: resultado.erro });
       return;
     }
-    res.json(resumo(resultado.carteira));
+    res.json(resumo(resultado.carteira, abertos));
   } catch (error) {
     console.error(error);
     res.status(500).json({ erro: error.message });
@@ -296,11 +358,15 @@ carteirasRouter.put("/carteiras/:id/baixa", async (req, res) => {
 
 carteirasRouter.delete("/carteiras/:id", async (req, res) => {
   try {
+    const { chamados } = await carregarChamadosEnriquecidos({});
+    const abertos = codigosAbertos(chamados);
+
     const resultado = await comTrava(async () => {
       const carteira = carteiraPorId(req.params.id);
       if (!carteira) return { status: 404, erro: `Carteira ${req.params.id} não encontrada` };
-      if (carteira.situacao !== "Emitida") {
-        return { status: 400, erro: `Só é possível excluir carteira "Emitida" (esta está "${carteira.situacao}")` };
+      const atual = derivarSituacao(carteira, abertos).situacao;
+      if (atual !== "Pendente") {
+        return { status: 400, erro: `Só é possível excluir carteira Pendente (esta está "${atual}")` };
       }
       await removerCarteira(carteira.id);
       return { ok: true };
