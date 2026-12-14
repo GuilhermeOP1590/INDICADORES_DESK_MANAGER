@@ -1,6 +1,6 @@
 // frontend/src/components/carteira/NovaCarteira.jsx
 // Montagem da carteira: loja, seleção de chamados (com busca e detalhe), urgência/prazo,
-// técnico e data. Salva (gravando no PCM) e abre a impressão.
+// equipe (com responsável), veículo e data. Salva (gravando no PCM) e abre a impressão.
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   criarCarteira,
@@ -8,7 +8,10 @@ import {
   fetchCarteiraChamadosAbertos,
   fetchCarteiraLojas,
   fetchCarteiraTecnicos,
+  fetchCarteiraVeiculos,
 } from "../../api.js";
+import { SeletorEquipe } from "./SeletorEquipe.jsx";
+import { SeletorVeiculo } from "./SeletorVeiculo.jsx";
 import { SortableTh } from "../SortableTh.jsx";
 import { useSort } from "../../lib/useSort.js";
 import { formatBR, formatISO } from "../../lib/datas.js";
@@ -44,7 +47,9 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
   const [expandidos, setExpandidos] = useState(() => new Set());
   const [selecionados, setSelecionados] = useState(() => new Set());
   const [edicoes, setEdicoes] = useState({}); // codChamado -> { urgencia?, prazo? }
-  const [tecnico, setTecnico] = useState("");
+  const [equipeEstado, setEquipeEstado] = useState({ equipe: [], responsavel: "" });
+  const [veiculos, setVeiculos] = useState({ status: "loading", lista: [] });
+  const [veiculoId, setVeiculoId] = useState("");
   const [dataVisita, setDataVisita] = useState(() => formatISO(new Date()));
   const [orientacoes, setOrientacoes] = useState("");
   const [erro, setErro] = useState(null);
@@ -60,6 +65,25 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
       .then(({ tecnicos: lista }) => setTecnicos(lista))
       .catch((error) => setErro(`Falha ao carregar técnicos: ${error.message}`));
   }, []);
+
+  async function carregarVeiculos(data) {
+    if (!data) {
+      setVeiculos({ status: "ready", lista: [] });
+      return;
+    }
+    setVeiculos((s) => ({ ...s, status: "loading" }));
+    try {
+      const resposta = await fetchCarteiraVeiculos(data);
+      setVeiculos({ status: "ready", lista: resposta.veiculos });
+    } catch (error) {
+      setVeiculos({ status: "ready", lista: [] });
+      setErro(`Falha ao carregar a frota: ${error.message}`);
+    }
+  }
+
+  useEffect(() => {
+    carregarVeiculos(dataVisita);
+  }, [dataVisita]);
 
   async function carregarChamados(lojaAlvo, { manterSelecao = false } = {}) {
     if (!lojaAlvo) {
@@ -176,12 +200,13 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
     return { total: escolhidos.length, criticasAltas, maisAntiga };
   }, [escolhidos, edicoes]);
 
-  const tecnicoSelecionado = tecnicos.find((t) => t.pessoa === tecnico);
+  const responsavelSelecionado = tecnicos.find((t) => t.pessoa === equipeEstado.responsavel);
+  const veiculoSelecionado = veiculos.lista.find((v) => v.id === veiculoId) ?? null;
 
   function validar() {
     const problemas = [];
     if (!loja) problemas.push("escolha a loja");
-    if (!tecnico) problemas.push("escolha o técnico");
+    if (equipeEstado.equipe.length === 0) problemas.push("escolha ao menos um técnico");
     if (!dataVisita) problemas.push("informe a data da visita");
     if (escolhidos.length === 0) problemas.push("selecione ao menos uma atividade");
     const semUrgencia = escolhidos.filter((c) => !urgenciaDe(c)).map((c) => c.codChamado);
@@ -213,8 +238,13 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
         id: null,
         loja,
         uf: chamados.uf,
-        tecnico,
-        grupo: tecnicoSelecionado?.grupo ?? null,
+        tecnico: equipeEstado.responsavel,
+        equipe: equipeEstado.equipe,
+        responsavel: equipeEstado.responsavel,
+        grupo: responsavelSelecionado?.grupo ?? null,
+        veiculo: veiculoSelecionado
+          ? { id: veiculoSelecionado.id, placa: veiculoSelecionado.placa, modelo: veiculoSelecionado.modelo }
+          : null,
         dataVisita,
         orientacoes: orientacoes.trim(),
         itens: ordenarParaImpressao(itens),
@@ -232,14 +262,23 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
     setErro(null);
     setSalvando(true);
     try {
-      const criada = await criarCarteira({ loja, tecnico, dataVisita, orientacoes, itens: montarItens() });
+      const criada = await criarCarteira({
+        loja,
+        equipe: equipeEstado.equipe,
+        responsavel: equipeEstado.responsavel,
+        veiculoId: veiculoId || null,
+        dataVisita,
+        orientacoes,
+        itens: montarItens(),
+      });
       const completa = await fetchCarteira(criada.id);
       onImprimir({ preVisualizacao: false, carteira: completa });
-      setAviso(`Carteira ${criada.id} salva — técnico, urgência e prazo gravados no PCM.`);
+      setAviso(`Carteira ${criada.id} salva — responsável, urgência e prazo gravados no PCM.`);
       setSelecionados(new Set());
       setEdicoes({});
       setOrientacoes("");
       await carregarChamados(loja, { manterSelecao: true });
+      await carregarVeiculos(dataVisita);
     } catch (error) {
       setErro(error.message);
       // Em conflito (409) outro usuário pode ter emitido carteira com esses chamados — recarrega
@@ -435,19 +474,21 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
       <aside className="carteira-painel">
         <h3>Dados da carteira</h3>
         <label className="carteira-campo">
-          <span>Técnico</span>
-          <select value={tecnico} onChange={(e) => setTecnico(e.target.value)}>
-            <option value="">Escolha o técnico...</option>
-            {tecnicos.map((t) => (
-              <option key={t.pessoa} value={t.pessoa}>
-                {t.pessoa} ({t.grupo})
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="carteira-campo">
           <span>Data da visita</span>
           <input type="date" value={dataVisita} onChange={(e) => setDataVisita(e.target.value)} />
+        </label>
+        <div className="carteira-campo">
+          <span>Equipe (★ = responsável, vai para o PCM)</span>
+          <SeletorEquipe tecnicos={tecnicos} valor={equipeEstado} onChange={setEquipeEstado} />
+        </div>
+        <label className="carteira-campo">
+          <span>Veículo</span>
+          <SeletorVeiculo
+            veiculos={veiculos.lista}
+            valor={veiculoId}
+            onChange={setVeiculoId}
+            carregando={veiculos.status === "loading"}
+          />
         </label>
         <label className="carteira-campo">
           <span>Orientações gerais</span>
@@ -478,7 +519,7 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
         <button type="button" className="refresh-btn carteira-btn-bloco" onClick={preVisualizar} disabled={escolhidos.length === 0}>
           Só pré-visualizar
         </button>
-        <p className="meta">Ao salvar, técnico, urgência e prazo são gravados no PCM.</p>
+        <p className="meta">Ao salvar, o responsável, a urgência e o prazo são gravados no PCM (a equipe vai na observação).</p>
       </aside>
     </div>
   );

@@ -6,6 +6,7 @@ import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import logoEconomart from "../assets/economart-logo-documento.png";
 import { formatBR } from "../lib/datas.js";
+import { equipeDaCarteira, formatarPlaca } from "../lib/carteiraProgramacao.js";
 
 const STATUS_PECA_NA_LOJA = "Peça Enviada para Loja";
 const LIMITE_DESCRICAO = 400;
@@ -44,6 +45,7 @@ export function CarteiraImpressao({ carteira, preVisualizacao = false, onFechar 
   }, [onFechar]);
 
   const itens = carteira.itens ?? [];
+  const { equipe, responsavel } = equipeDaCarteira(carteira);
 
   return createPortal(
     <div className="carteira-overlay">
@@ -85,9 +87,21 @@ export function CarteiraImpressao({ carteira, preVisualizacao = false, onFechar 
             </strong>
           </div>
           <div>
-            <span>Técnico</span>
-            <strong>{carteira.tecnico || "—"}</strong>
-            {carteira.grupo && <em>{carteira.grupo}</em>}
+            <span>Equipe</span>
+            <strong>{equipe.length > 0 ? equipe.map((p) => (p === responsavel ? `★ ${p}` : p)).join(", ") : "—"}</strong>
+            {carteira.grupo && <em>{carteira.grupo} · ★ responsável</em>}
+          </div>
+          <div>
+            <span>Veículo</span>
+            {carteira.veiculo ? (
+              <>
+                <strong>{formatarPlaca(carteira.veiculo.placa)}</strong>
+                <em>{carteira.veiculo.modelo}</em>
+                <em>KM saída ________ · KM chegada ________</em>
+              </>
+            ) : (
+              <strong>Sem veículo</strong>
+            )}
           </div>
           <div>
             <span>Data da visita</span>
@@ -181,10 +195,13 @@ export function CarteiraImpressao({ carteira, preVisualizacao = false, onFechar 
         </div>
 
         <div className="carteira-folha-assinaturas">
-          <div>
-            <div className="carteira-linha-assinatura" />
-            Técnico
-          </div>
+          {(equipe.length > 0 ? equipe : ["Técnico"]).map((pessoa) => (
+            <div key={pessoa}>
+              <div className="carteira-linha-assinatura" />
+              {pessoa}
+              {pessoa === responsavel ? " (responsável)" : ""}
+            </div>
+          ))}
           <div>
             <div className="carteira-linha-assinatura" />
             Responsável da loja

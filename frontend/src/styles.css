@@ -1133,6 +1133,21 @@ tbody tr { content-visibility: auto; contain-intrinsic-size: auto 36px; }
 .frota-form { flex-wrap: wrap; }
 .frota-form .search-input { min-width: 200px; }
 
+.carteira-equipe { display: flex; flex-direction: column; gap: 6px; }
+.carteira-equipe-lista {
+  max-height: 180px;
+  overflow-y: auto;
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: 6px;
+  padding: 4px;
+}
+.carteira-equipe-item { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 2px 4px; border-radius: 4px; }
+.carteira-equipe-item.marcado { background: rgba(42, 120, 214, 0.08); }
+.carteira-equipe-item label { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; color: var(--text-primary, inherit); }
+.carteira-btn-estrela { background: none; border: none; cursor: pointer; font-size: 16px; color: var(--text-muted); line-height: 1; }
+.carteira-btn-estrela.ativa { color: #e0a000; }
+.carteira-aviso-veiculo { background: rgba(250, 178, 25, 0.16); color: #7a5300; border: 1px solid rgba(250, 178, 25, 0.6); font-size: 12px; }
+
 /* A folha é sempre "papel": fundo branco e texto preto, mesmo no tema escuro. */
 .carteira-folha {
   position: relative;
@@ -1177,7 +1192,7 @@ tbody tr { content-visibility: auto; contain-intrinsic-size: auto 36px; }
 
 .carteira-folha-grade {
   display: grid;
-  grid-template-columns: 2fr 2fr 1fr 1fr;
+  grid-template-columns: 2fr 2.2fr 1.6fr 1fr 0.7fr;
   border: 1px solid #999;
   margin: 10px 0;
 }
@@ -1239,7 +1254,7 @@ tbody tr { content-visibility: auto; contain-intrinsic-size: auto 36px; }
 
 .carteira-folha-assinaturas {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 24px;
   margin-top: 36px;
   text-align: center;
