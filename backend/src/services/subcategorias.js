@@ -1,8 +1,7 @@
 import { deskPost } from "./deskApi.js";
+import { criarCacheSwr } from "./cacheSwr.js";
 
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1h — árvore de categorias muda raramente
-
-let cache = { index: null, fetchedAt: 0 };
 
 export function buildSubCategoriaIndex(list) {
   const index = new Map();
@@ -13,16 +12,15 @@ export function buildSubCategoriaIndex(list) {
   return index;
 }
 
-export async function fetchSubCategorias({ forceRefresh = false } = {}) {
-  const isStale = Date.now() - cache.fetchedAt > CACHE_TTL_MS;
-
-  if (!cache.index || isStale || forceRefresh) {
+const cache = criarCacheSwr({
+  nome: "subcategorias",
+  ttlMs: CACHE_TTL_MS,
+  carregar: async () => {
     const result = await deskPost("/SubCategorias/lista", {});
-    cache = {
-      index: buildSubCategoriaIndex(result.root ?? []),
-      fetchedAt: Date.now(),
-    };
-  }
+    return buildSubCategoriaIndex(result.root ?? []);
+  },
+});
 
-  return cache.index;
+export async function fetchSubCategorias({ forceRefresh = false } = {}) {
+  return cache.obter({ forceRefresh });
 }

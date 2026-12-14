@@ -33,8 +33,12 @@ export function PcmPorGrupoTab({ situacao }) {
   }
 
   async function exportarGrupo() {
-    const { chamados } = await fetchPcmAtribuicoes({ situacao, grupo: grupoAberto });
-    exportarLinhas(prepararLinhasExportPcm(chamados), COLUNAS_EXPORT_PCM, `pcm-${grupoAberto}`);
+    try {
+      const { chamados } = await fetchPcmAtribuicoes({ situacao, grupo: grupoAberto });
+      await exportarLinhas(prepararLinhasExportPcm(chamados), COLUNAS_EXPORT_PCM, `pcm-${grupoAberto}`);
+    } catch (erro) {
+      console.error("Falha ao exportar Excel:", erro);
+    }
   }
 
   if (state.status === "loading") return <p className="subtitle">Carregando indicador por grupo...</p>;

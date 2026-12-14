@@ -1,12 +1,10 @@
 import { deskPost } from "./deskApi.js";
+import { criarCacheSwr } from "./cacheSwr.js";
 
 // UF só existe no detalhe individual do cliente (TCliente.Uf), não em Clientes/lista —
 // por isso o N+1. Validado com dados reais em 2026-08-11: 34 clientes, ~3s pra buscar todos
 // em paralelo. Cache longo porque endereço de cliente muda raramente.
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6h
-
-let cache = { ufPorCodigoCliente: null, fetchedAt: 0 };
-let emVoo = null;
 
 async function carregarUfPorCodigoCliente() {
   const lista = (await deskPost("/Clientes/lista", {})).root ?? [];
@@ -21,21 +19,12 @@ async function carregarUfPorCodigoCliente() {
   return mapa;
 }
 
-export async function fetchUfPorCodigoCliente({ forceRefresh = false } = {}) {
-  const isStale = Date.now() - cache.fetchedAt > CACHE_TTL_MS;
-  if (cache.ufPorCodigoCliente && !isStale && !forceRefresh) return cache.ufPorCodigoCliente;
+const cache = criarCacheSwr({
+  nome: "clientesUf",
+  ttlMs: CACHE_TTL_MS,
+  carregar: carregarUfPorCodigoCliente,
+});
 
-  if (!emVoo) {
-    emVoo = carregarUfPorCodigoCliente()
-      .then((mapa) => {
-        cache = { ufPorCodigoCliente: mapa, fetchedAt: Date.now() };
-        emVoo = null;
-        return mapa;
-      })
-      .catch((erro) => {
-        emVoo = null;
-        throw erro;
-      });
-  }
-  return emVoo;
+export async function fetchUfPorCodigoCliente({ forceRefresh = false } = {}) {
+  return cache.obter({ forceRefresh });
 }

@@ -67,7 +67,7 @@ export function PcmListaSimples({ filtros, onAbrirChamado }) {
       <button
         className="refresh-btn"
         style={{ marginBottom: 8 }}
-        onClick={() => exportarLinhas(prepararLinhasExportPcm(chamadosFiltrados), COLUNAS_EXPORT_PCM, "pcm-chamados")}
+        onClick={() => exportarLinhas(prepararLinhasExportPcm(chamadosFiltrados), COLUNAS_EXPORT_PCM, "pcm-chamados").catch((erro) => console.error("Falha ao exportar Excel:", erro))}
       >
         Exportar Excel{filtroTipo ? ` (${filtroTipo})` : ""}
       </button>

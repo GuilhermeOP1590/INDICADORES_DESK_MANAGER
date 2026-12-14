@@ -1,29 +1,33 @@
 import { deskPost } from "./deskApi.js";
+import { criarCacheSwr } from "./cacheSwr.js";
 
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1h — cadastro de usuários muda raramente
 
-let cache = { lista: null, fetchedAt: 0 };
-let emVoo = null;
+// O dedupe em voo do cacheSwr evita duas requisições concorrentes a /Usuarios/lista quando
+// fetchUsuarios e fetchCodigoClientePorUsuario são chamados juntos (Promise.all) com cache frio.
+const cache = criarCacheSwr({
+  nome: "usuarios",
+  ttlMs: CACHE_TTL_MS,
+  carregar: async () => (await deskPost("/Usuarios/lista", {})).root ?? [],
+});
 
 async function getListaUsuarios({ forceRefresh = false } = {}) {
-  const isStale = Date.now() - cache.fetchedAt > CACHE_TTL_MS;
-  if (cache.lista && !isStale && !forceRefresh) return cache.lista;
+  return cache.obter({ forceRefresh });
+}
 
-  // Evita duas requisições concorrentes a /Usuarios/lista quando fetchUsuarios e
-  // fetchCodigoClientePorUsuario são chamados juntos (Promise.all) com cache frio.
-  if (!emVoo) {
-    emVoo = deskPost("/Usuarios/lista", {})
-      .then((result) => {
-        cache = { lista: result.root ?? [], fetchedAt: Date.now() };
-        emVoo = null;
-        return cache.lista;
-      })
-      .catch((erro) => {
-        emVoo = null;
-        throw erro;
-      });
-  }
-  return emVoo;
+// Memoiza um builder pela referência da lista: enquanto a lista cacheada for a mesma, o Map
+// derivado também é o mesmo objeto — necessário para a memoização de
+// carregarChamadosEnriquecidos (enriquecimento.js), que compara por identidade.
+function memoizarPorLista(builder) {
+  const memo = new WeakMap();
+  return (lista) => {
+    let mapa = memo.get(lista);
+    if (!mapa) {
+      mapa = builder(lista);
+      memo.set(lista, mapa);
+    }
+    return mapa;
+  };
 }
 
 export function buildClientePorUsuario(list) {
@@ -58,14 +62,18 @@ export function buildNomePorUsuario(list) {
   return mapa;
 }
 
+const clientePorUsuarioMemo = memoizarPorLista(buildClientePorUsuario);
+const codigoClientePorUsuarioMemo = memoizarPorLista(buildCodigoClientePorUsuario);
+const nomePorUsuarioMemo = memoizarPorLista(buildNomePorUsuario);
+
 export async function fetchUsuarios(opts = {}) {
-  return buildClientePorUsuario(await getListaUsuarios(opts));
+  return clientePorUsuarioMemo(await getListaUsuarios(opts));
 }
 
 export async function fetchCodigoClientePorUsuario(opts = {}) {
-  return buildCodigoClientePorUsuario(await getListaUsuarios(opts));
+  return codigoClientePorUsuarioMemo(await getListaUsuarios(opts));
 }
 
 export async function fetchNomePorUsuario(opts = {}) {
-  return buildNomePorUsuario(await getListaUsuarios(opts));
+  return nomePorUsuarioMemo(await getListaUsuarios(opts));
 }

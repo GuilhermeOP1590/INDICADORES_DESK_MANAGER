@@ -202,7 +202,7 @@ export function PcmAtribuicoesTab({ situacao }) {
   }
 
   function exportarFiltrados() {
-    exportarLinhas(prepararLinhasExportPcm(chamadosOrdenados), COLUNAS_EXPORT_PCM, "pcm-atribuicoes-filtradas");
+    exportarLinhas(prepararLinhasExportPcm(chamadosOrdenados), COLUNAS_EXPORT_PCM, "pcm-atribuicoes-filtradas").catch((erro) => console.error("Falha ao exportar Excel:", erro));
   }
 
   if (state.status === "loading") return <p className="subtitle">Carregando atribuições...</p>;

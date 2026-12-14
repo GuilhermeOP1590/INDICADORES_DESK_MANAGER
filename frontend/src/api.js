@@ -1,7 +1,37 @@
+// Cache em memória por URL (TTL de 60s) + dedupe de requisição em voo: telas e abas que
+// pedem o mesmo endpoint com os mesmos filtros (ex: trocar de aba e voltar) reaproveitam o
+// resultado em vez de bater no backend de novo. O objeto devolvido é o mesmo para todos os
+// chamadores — os componentes só leem o payload (ordenam sempre sobre cópia), então não
+// clonamos.
+const TTL_CACHE_MS = 60_000;
+const cacheRespostas = new Map(); // url -> { data, expiraEm }
+const requisicoesEmVoo = new Map(); // url -> Promise
+// Incrementada a cada invalidação: uma requisição que estava em voo quando houve uma escrita
+// não grava no cache o resultado (possivelmente desatualizado) dela.
+let geracaoCache = 0;
+
+// Limpa todo o cache de leituras — chamado após qualquer escrita (PUT/POST/DELETE) bem
+// sucedida, já que uma alteração de configuração pode afetar vários endpoints.
+export function invalidarCache() {
+  geracaoCache += 1;
+  cacheRespostas.clear();
+  requisicoesEmVoo.clear();
+}
+
+async function buscarJson(url, path) {
+  const response = await fetch(url);
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.erro || `Falha ao carregar ${path}`);
+  }
+
+  return data;
+}
+
 async function getJson(path, opts = {}) {
   const { forceRefresh, ...rest } = opts;
   const params = new URLSearchParams();
-  if (forceRefresh) params.set("refresh", "true");
 
   for (const [chave, valor] of Object.entries(rest)) {
     if (valor !== undefined && valor !== null && valor !== "") {
@@ -9,14 +39,52 @@ async function getJson(path, opts = {}) {
     }
   }
 
+  // A chave do cache não inclui o "refresh": um forceRefresh atualiza a mesma entrada que as
+  // leituras normais consultam.
   const qs = params.toString();
-  const response = await fetch(`${path}${qs ? `?${qs}` : ""}`);
-  const data = await response.json();
+  const chaveCache = `${path}${qs ? `?${qs}` : ""}`;
 
-  if (!response.ok) {
-    throw new Error(data.erro || `Falha ao carregar ${path}`);
+  if (!forceRefresh) {
+    const emCache = cacheRespostas.get(chaveCache);
+    if (emCache && emCache.expiraEm > Date.now()) return emCache.data;
+    const emVoo = requisicoesEmVoo.get(chaveCache);
+    if (emVoo) return emVoo;
   }
 
+  let url = chaveCache;
+  if (forceRefresh) {
+    const paramsRefresh = new URLSearchParams([["refresh", "true"], ...params]);
+    url = `${path}?${paramsRefresh.toString()}`;
+  }
+
+  const geracao = geracaoCache;
+  const promessa = buscarJson(url, path)
+    .then((data) => {
+      // Em erro não cacheia (cai no finally sem gravar nada).
+      if (geracao === geracaoCache) {
+        cacheRespostas.set(chaveCache, { data, expiraEm: Date.now() + TTL_CACHE_MS });
+      }
+      return data;
+    })
+    .finally(() => {
+      if (requisicoesEmVoo.get(chaveCache) === promessa) requisicoesEmVoo.delete(chaveCache);
+    });
+
+  requisicoesEmVoo.set(chaveCache, promessa);
+  return promessa;
+}
+
+// Envia uma escrita (PUT/POST/DELETE) e, se der certo, invalida o cache de leituras.
+async function enviarJson(url, method, body, mensagemErro) {
+  const init = { method };
+  if (body !== undefined) {
+    init.headers = { "Content-Type": "application/json" };
+    init.body = JSON.stringify(body);
+  }
+  const response = await fetch(url, init);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.erro || mensagemErro);
+  invalidarCache();
   return data;
 }
 
@@ -89,14 +157,7 @@ export function fetchConfiguracaoStatus() {
 }
 
 export async function salvarConfiguracaoStatus(config) {
-  const response = await fetch("/api/configuracao/status", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(config),
-  });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.erro || "Falha ao salvar configuração");
-  return data;
+  return enviarJson("/api/configuracao/status", "PUT", config, "Falha ao salvar configuração");
 }
 
 export function fetchConfiguracaoEquipamentos() {
@@ -104,14 +165,7 @@ export function fetchConfiguracaoEquipamentos() {
 }
 
 export async function salvarConfiguracaoEquipamentos(config) {
-  const response = await fetch("/api/configuracao/equipamentos", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(config),
-  });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.erro || "Falha ao salvar configuração de equipamentos");
-  return data;
+  return enviarJson("/api/configuracao/equipamentos", "PUT", config, "Falha ao salvar configuração de equipamentos");
 }
 
 export function fetchPrioritarios() {
@@ -127,21 +181,11 @@ export function fetchAguardandoPeca(opts) {
 }
 
 export async function adicionarPrioridade(codChamado, nota) {
-  const response = await fetch("/api/prioritarios", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ codChamado, nota }),
-  });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.erro || "Falha ao adicionar chamado prioritário");
-  return data;
+  return enviarJson("/api/prioritarios", "POST", { codChamado, nota }, "Falha ao adicionar chamado prioritário");
 }
 
 export async function removerPrioridade(codChamado) {
-  const response = await fetch(`/api/prioritarios/${encodeURIComponent(codChamado)}`, { method: "DELETE" });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.erro || "Falha ao remover chamado prioritário");
-  return data;
+  return enviarJson(`/api/prioritarios/${encodeURIComponent(codChamado)}`, "DELETE", undefined, "Falha ao remover chamado prioritário");
 }
 
 export function fetchEquipamentosPorIc(opts) {
@@ -161,32 +205,15 @@ export function fetchPcmPessoas(opts) {
 }
 
 export async function criarPcmGrupo(nome) {
-  const response = await fetch("/api/pcm/grupos", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ nome }),
-  });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.erro || "Falha ao criar grupo");
-  return data;
+  return enviarJson("/api/pcm/grupos", "POST", { nome }, "Falha ao criar grupo");
 }
 
 export async function removerPcmGrupo(nome) {
-  const response = await fetch(`/api/pcm/grupos/${encodeURIComponent(nome)}`, { method: "DELETE" });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.erro || "Falha ao remover grupo");
-  return data;
+  return enviarJson(`/api/pcm/grupos/${encodeURIComponent(nome)}`, "DELETE", undefined, "Falha ao remover grupo");
 }
 
 export async function salvarPcmPessoaGrupo(pessoa, grupo) {
-  const response = await fetch(`/api/pcm/pessoas/${encodeURIComponent(pessoa)}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ grupo }),
-  });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.erro || "Falha ao salvar grupo da pessoa");
-  return data;
+  return enviarJson(`/api/pcm/pessoas/${encodeURIComponent(pessoa)}`, "PUT", { grupo }, "Falha ao salvar grupo da pessoa");
 }
 
 export function fetchPcmAtribuicoes(opts) {
@@ -194,14 +221,7 @@ export function fetchPcmAtribuicoes(opts) {
 }
 
 export async function salvarPcmAtribuicao(codChamado, dados) {
-  const response = await fetch(`/api/pcm/atribuicoes/${encodeURIComponent(codChamado)}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(dados),
-  });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.erro || "Falha ao salvar atribuição");
-  return data;
+  return enviarJson(`/api/pcm/atribuicoes/${encodeURIComponent(codChamado)}`, "PUT", dados, "Falha ao salvar atribuição");
 }
 
 export function fetchPcmIndicadorGrupo(opts) {
@@ -210,4 +230,41 @@ export function fetchPcmIndicadorGrupo(opts) {
 
 export function fetchPcmIndicadorPessoa(opts) {
   return getJson("/api/pcm/indicador-pessoa", opts ?? {});
+}
+
+// Carteira de Trabalho (loja a loja)
+export function fetchCarteiraLojas(opts) {
+  return getJson("/api/carteiras/lojas", opts ?? {});
+}
+
+export function fetchCarteiraChamadosAbertos(loja, opts) {
+  return getJson("/api/carteiras/chamados-abertos", { ...(opts ?? {}), loja });
+}
+
+export function fetchCarteiraTecnicos() {
+  return getJson("/api/carteiras/tecnicos", {});
+}
+
+export function fetchCarteiras(opts) {
+  return getJson("/api/carteiras", opts ?? {});
+}
+
+export function fetchCarteira(id) {
+  return getJson(`/api/carteiras/${encodeURIComponent(id)}`, {});
+}
+
+export async function criarCarteira(dados) {
+  return enviarJson("/api/carteiras", "POST", dados, "Falha ao criar carteira");
+}
+
+export async function atualizarSituacaoCarteira(id, situacao) {
+  return enviarJson(`/api/carteiras/${encodeURIComponent(id)}/situacao`, "PUT", { situacao }, "Falha ao atualizar situação da carteira");
+}
+
+export async function darBaixaCarteira(id, itens) {
+  return enviarJson(`/api/carteiras/${encodeURIComponent(id)}/baixa`, "PUT", { itens }, "Falha ao dar baixa na carteira");
+}
+
+export async function excluirCarteira(id) {
+  return enviarJson(`/api/carteiras/${encodeURIComponent(id)}`, "DELETE", undefined, "Falha ao excluir carteira");
 }

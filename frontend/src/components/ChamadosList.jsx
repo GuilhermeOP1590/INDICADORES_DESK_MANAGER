@@ -155,7 +155,7 @@ export function ChamadosList({ filtros, onAbrirChamado, fetcher }) {
             ))}
           </select>
         )}
-        <button className="refresh-btn" onClick={() => exportarLinhas(sorted, colunasExport, "chamados")}>
+        <button className="refresh-btn" onClick={() => exportarLinhas(sorted, colunasExport, "chamados").catch((erro) => console.error("Falha ao exportar Excel:", erro))}>
           Exportar Excel
         </button>
         <span className="meta">

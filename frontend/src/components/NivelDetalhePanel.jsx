@@ -65,7 +65,7 @@ export function NivelDetalhePanel({ filtros, fetcher, onAbrirLista }) {
                   { chave: "percentualResolucao", titulo: "% Resolução" },
                 ],
                 "lojas-por-nivel-sla"
-              )
+              ).catch((erro) => console.error("Falha ao exportar Excel:", erro))
             }
           >
             Exportar Excel

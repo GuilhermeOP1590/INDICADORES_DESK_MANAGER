@@ -1,16 +1,64 @@
+import { lazy, Suspense } from "react";
 import { NavLink, Route, Routes } from "react-router-dom";
-import Dashboard from "./pages/Dashboard.jsx";
-import Manutencao from "./pages/Manutencao.jsx";
-import EquipamentosPorIc from "./pages/EquipamentosPorIc.jsx";
-import Engenharia from "./pages/Engenharia.jsx";
-import Orcamento from "./pages/Orcamento.jsx";
-import Performance from "./pages/Performance.jsx";
-import Pcm from "./pages/Pcm.jsx";
-import ChamadosPrioritarios from "./pages/ChamadosPrioritarios.jsx";
-import ChamadosCondenados from "./pages/ChamadosCondenados.jsx";
-import ChamadosAguardandoPeca from "./pages/ChamadosAguardandoPeca.jsx";
-import Configuracoes from "./pages/Configuracoes.jsx";
 import logoEconomart from "./assets/economart-logo.png";
+
+// Cada página vira um chunk separado (React.lazy) — o navegador só baixa o código da tela
+// aberta. O mesmo mapa de importadores é usado para pré-carregar a página quando o usuário
+// passa o mouse/foca no link do menu, de modo que o chunk já esteja pronto ao clicar.
+const importadores = {
+  Dashboard: () => import("./pages/Dashboard.jsx"),
+  Manutencao: () => import("./pages/Manutencao.jsx"),
+  EquipamentosPorIc: () => import("./pages/EquipamentosPorIc.jsx"),
+  Engenharia: () => import("./pages/Engenharia.jsx"),
+  Orcamento: () => import("./pages/Orcamento.jsx"),
+  Performance: () => import("./pages/Performance.jsx"),
+  Pcm: () => import("./pages/Pcm.jsx"),
+  ChamadosPrioritarios: () => import("./pages/ChamadosPrioritarios.jsx"),
+  ChamadosCondenados: () => import("./pages/ChamadosCondenados.jsx"),
+  ChamadosAguardandoPeca: () => import("./pages/ChamadosAguardandoPeca.jsx"),
+  CarteiraTrabalho: () => import("./pages/CarteiraTrabalho.jsx"),
+  Configuracoes: () => import("./pages/Configuracoes.jsx"),
+};
+
+const Dashboard = lazy(importadores.Dashboard);
+const Manutencao = lazy(importadores.Manutencao);
+const EquipamentosPorIc = lazy(importadores.EquipamentosPorIc);
+const Engenharia = lazy(importadores.Engenharia);
+const Orcamento = lazy(importadores.Orcamento);
+const Performance = lazy(importadores.Performance);
+const Pcm = lazy(importadores.Pcm);
+const ChamadosPrioritarios = lazy(importadores.ChamadosPrioritarios);
+const ChamadosCondenados = lazy(importadores.ChamadosCondenados);
+const ChamadosAguardandoPeca = lazy(importadores.ChamadosAguardandoPeca);
+const CarteiraTrabalho = lazy(importadores.CarteiraTrabalho);
+const Configuracoes = lazy(importadores.Configuracoes);
+
+// Rota do menu -> página, para o preload ao passar o mouse/focar.
+const importadorPorRota = {
+  "/": importadores.Dashboard,
+  "/manutencao": importadores.Manutencao,
+  "/equipamentos-ic": importadores.EquipamentosPorIc,
+  "/engenharia": importadores.Engenharia,
+  "/orcamento": importadores.Orcamento,
+  "/performance": importadores.Performance,
+  "/pcm": importadores.Pcm,
+  "/prioritarios": importadores.ChamadosPrioritarios,
+  "/condenados": importadores.ChamadosCondenados,
+  "/aguardando-peca": importadores.ChamadosAguardandoPeca,
+  "/carteira": importadores.CarteiraTrabalho,
+  "/configuracoes": importadores.Configuracoes,
+};
+
+function preCarregar(rota) {
+  importadorPorRota[rota]?.().catch(() => {
+    // Falha no preload é silenciosa: o lazy tenta de novo ao navegar.
+  });
+}
+
+// Props de preload para os NavLinks do menu.
+function propsPreload(rota) {
+  return { onMouseEnter: () => preCarregar(rota), onFocus: () => preCarregar(rota) };
+}
 
 export default function App() {
   return (
@@ -21,55 +69,61 @@ export default function App() {
           <h1>Indicadores Manutenção - Melhoria Contínua</h1>
         </div>
         <nav className="top-nav">
-          <NavLink to="/" end className={({ isActive }) => (isActive ? "active" : "")}>
+          <NavLink to="/" {...propsPreload("/")} end className={({ isActive }) => (isActive ? "active" : "")}>
             Dashboard
           </NavLink>
-          <NavLink to="/manutencao" className={({ isActive }) => (isActive ? "active" : "")}>
+          <NavLink to="/manutencao" {...propsPreload("/manutencao")} className={({ isActive }) => (isActive ? "active" : "")}>
             Manutenção
           </NavLink>
-          <NavLink to="/equipamentos-ic" className={({ isActive }) => (isActive ? "active" : "")}>
+          <NavLink to="/equipamentos-ic" {...propsPreload("/equipamentos-ic")} className={({ isActive }) => (isActive ? "active" : "")}>
             Equipamentos (Ic)
           </NavLink>
-          <NavLink to="/engenharia" className={({ isActive }) => (isActive ? "active" : "")}>
+          <NavLink to="/engenharia" {...propsPreload("/engenharia")} className={({ isActive }) => (isActive ? "active" : "")}>
             Engenharia
           </NavLink>
-          <NavLink to="/orcamento" className={({ isActive }) => (isActive ? "active" : "")}>
+          <NavLink to="/orcamento" {...propsPreload("/orcamento")} className={({ isActive }) => (isActive ? "active" : "")}>
             Orçamento
           </NavLink>
-          <NavLink to="/performance" className={({ isActive }) => (isActive ? "active" : "")}>
+          <NavLink to="/performance" {...propsPreload("/performance")} className={({ isActive }) => (isActive ? "active" : "")}>
             Performance
           </NavLink>
-          <NavLink to="/pcm" className={({ isActive }) => (isActive ? "active" : "")}>
+          <NavLink to="/pcm" {...propsPreload("/pcm")} className={({ isActive }) => (isActive ? "active" : "")}>
             PCM
           </NavLink>
-          <NavLink to="/prioritarios" className={({ isActive }) => (isActive ? "active" : "")}>
+          <NavLink to="/prioritarios" {...propsPreload("/prioritarios")} className={({ isActive }) => (isActive ? "active" : "")}>
             Prioritários
           </NavLink>
-          <NavLink to="/condenados" className={({ isActive }) => (isActive ? "active" : "")}>
+          <NavLink to="/condenados" {...propsPreload("/condenados")} className={({ isActive }) => (isActive ? "active" : "")}>
             Condenados
           </NavLink>
-          <NavLink to="/aguardando-peca" className={({ isActive }) => (isActive ? "active" : "")}>
+          <NavLink to="/aguardando-peca" {...propsPreload("/aguardando-peca")} className={({ isActive }) => (isActive ? "active" : "")}>
             Aguardando Peça
           </NavLink>
-          <NavLink to="/configuracoes" className={({ isActive }) => (isActive ? "active" : "")}>
+          <NavLink to="/carteira" {...propsPreload("/carteira")} className={({ isActive }) => (isActive ? "active" : "")}>
+            Carteira de Trabalho
+          </NavLink>
+          <NavLink to="/configuracoes" {...propsPreload("/configuracoes")} className={({ isActive }) => (isActive ? "active" : "")}>
             Configurações
           </NavLink>
         </nav>
       </header>
 
-      <Routes>
-        <Route path="/" element={<Dashboard />} />
-        <Route path="/manutencao" element={<Manutencao />} />
-        <Route path="/equipamentos-ic" element={<EquipamentosPorIc />} />
-        <Route path="/engenharia" element={<Engenharia />} />
-        <Route path="/orcamento" element={<Orcamento />} />
-        <Route path="/performance" element={<Performance />} />
-        <Route path="/pcm" element={<Pcm />} />
-        <Route path="/prioritarios" element={<ChamadosPrioritarios />} />
-        <Route path="/condenados" element={<ChamadosCondenados />} />
-        <Route path="/aguardando-peca" element={<ChamadosAguardandoPeca />} />
-        <Route path="/configuracoes" element={<Configuracoes />} />
-      </Routes>
+      <Suspense fallback={<p className="subtitle">Carregando...</p>}>
+        <Routes>
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/manutencao" element={<Manutencao />} />
+          <Route path="/equipamentos-ic" element={<EquipamentosPorIc />} />
+          <Route path="/engenharia" element={<Engenharia />} />
+          <Route path="/orcamento" element={<Orcamento />} />
+          <Route path="/performance" element={<Performance />} />
+          <Route path="/pcm" element={<Pcm />} />
+          <Route path="/prioritarios" element={<ChamadosPrioritarios />} />
+          <Route path="/condenados" element={<ChamadosCondenados />} />
+          <Route path="/aguardando-peca" element={<ChamadosAguardandoPeca />} />
+          <Route path="/carteira" element={<CarteiraTrabalho />} />
+          <Route path="/configuracoes" element={<Configuracoes />} />
+        </Routes>
+      </Suspense>
     </div>
   );
 }

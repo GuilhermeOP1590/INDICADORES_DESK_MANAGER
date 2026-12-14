@@ -238,9 +238,106 @@ test("buildAguardandoPeca filtra pelos 2 status de peça, calcula diasParado e j
   assert.equal(item2.diasParado, 6);
   assert.equal(item2.causa, null);
   assert.equal(item2.operador, "Sem operador");
+  assert.equal(item1.status, "Aguardando Peça do Estoque");
+  assert.equal(item2.status, "Peça Enviada para Loja");
+  assert.deepEqual(resultado.porStatus, { "Aguardando Peça do Estoque": 1, "Peça Enviada para Loja": 1 });
+});
+
+test("buildAguardandoPeca agrupa por loja com contagem por status e o mais antigo, ordenado por total desc e loja asc", () => {
+  const base = { Assunto: "x", especialidade: "Manutenção" };
+  const chamados = [
+    { ...base, Chave: 1, CodChamado: "1", cliente: "Loja B", uf: "BA", DataCriacao: "2026-08-01", NomeStatus: "Aguardando Peça do Estoque" },
+    { ...base, Chave: 2, CodChamado: "2", cliente: "Loja B", uf: "BA", DataCriacao: "2026-08-20", NomeStatus: "Peça Enviada para Loja" },
+    { ...base, Chave: 3, CodChamado: "3", cliente: "Loja B", uf: "BA", DataCriacao: "2026-08-22", NomeStatus: "Aguardando Peça do Estoque" },
+    { ...base, Chave: 4, CodChamado: "4", cliente: "Loja C", uf: "MG", DataCriacao: "2026-08-24", NomeStatus: "Peça Enviada para Loja" },
+    { ...base, Chave: 5, CodChamado: "5", cliente: "Loja A", uf: "SP", DataCriacao: "2026-08-25", NomeStatus: "Aguardando Peça do Estoque" },
+    { ...base, Chave: 6, CodChamado: "6", cliente: null, uf: null, DataCriacao: "2026-08-10", NomeStatus: "Aguardando Peça do Estoque" },
+    { ...base, Chave: 7, CodChamado: "7", cliente: "Loja A", uf: "SP", DataCriacao: "2026-08-01", NomeStatus: "Resolvido" },
+  ];
+
+  const resultado = buildAguardandoPeca(chamados, new Map(), { hoje: new Date("2026-08-26T12:00:00") });
+
+  assert.deepEqual(resultado.porStatus, { "Aguardando Peça do Estoque": 4, "Peça Enviada para Loja": 2 });
+  assert.deepEqual(resultado.porLoja, [
+    {
+      loja: "Loja B", uf: "BA", total: 3, aguardandoEstoque: 2, enviadaParaLoja: 1, pecaNaLojaAtrasada: 0, diasMaisAntigo: 25,
+      faixas: { "0-7": 2, "8-15": 0, "16-30": 1, "30+": 0 },
+    },
+    {
+      loja: "Loja A", uf: "SP", total: 1, aguardandoEstoque: 1, enviadaParaLoja: 0, pecaNaLojaAtrasada: 0, diasMaisAntigo: 1,
+      faixas: { "0-7": 1, "8-15": 0, "16-30": 0, "30+": 0 },
+    },
+    {
+      loja: "Loja C", uf: "MG", total: 1, aguardandoEstoque: 0, enviadaParaLoja: 1, pecaNaLojaAtrasada: 0, diasMaisAntigo: 2,
+      faixas: { "0-7": 1, "8-15": 0, "16-30": 0, "30+": 0 },
+    },
+    {
+      loja: "Sem loja", uf: null, total: 1, aguardandoEstoque: 1, enviadaParaLoja: 0, pecaNaLojaAtrasada: 0, diasMaisAntigo: 16,
+      faixas: { "0-7": 0, "8-15": 0, "16-30": 1, "30+": 0 },
+    },
+  ]);
 });
 
 test("buildAguardandoPeca retorna total 0 e diasParadoMaisAntigo null sem nenhum pendente", () => {
   const resultado = buildAguardandoPeca([{ NomeStatus: "Resolvido" }], new Map());
-  assert.deepEqual(resultado, { total: 0, diasParadoMaisAntigo: null, itens: [] });
+  assert.deepEqual(resultado, {
+    total: 0,
+    diasParadoMaisAntigo: null,
+    porStatus: { "Aguardando Peça do Estoque": 0, "Peça Enviada para Loja": 0 },
+    pecaNaLojaAtrasada: 0,
+    porLoja: [],
+    itens: [],
+  });
+});
+
+test("buildAguardandoPeca classifica faixas de idade por loja nos limites 7/8, 15/16, 30/31", () => {
+  const base = { Assunto: "x", cliente: "Loja X", uf: "SP", NomeStatus: "Aguardando Peça do Estoque" };
+  const hoje = new Date("2026-08-31T12:00:00");
+  const chamados = [
+    { ...base, Chave: 1, DataCriacao: "2026-08-24" }, // 7 dias
+    { ...base, Chave: 2, DataCriacao: "2026-08-23" }, // 8 dias
+    { ...base, Chave: 3, DataCriacao: "2026-08-16" }, // 15 dias
+    { ...base, Chave: 4, DataCriacao: "2026-08-15" }, // 16 dias
+    { ...base, Chave: 5, DataCriacao: "2026-08-01" }, // 30 dias
+    { ...base, Chave: 6, DataCriacao: "2026-07-31" }, // 31 dias
+  ];
+  const resultado = buildAguardandoPeca(chamados, new Map(), { hoje });
+  assert.deepEqual(resultado.porLoja[0].faixas, { "0-7": 1, "8-15": 2, "16-30": 2, "30+": 1 });
+});
+
+test("buildAguardandoPeca calcula diasNoStatus pelo histórico e conta peça na loja há mais de 7 dias", () => {
+  const hoje = new Date("2026-08-31T12:00:00");
+  const base = { Assunto: "x", uf: "SP", DataCriacao: "2026-07-01" };
+  const enviada = "Peça Enviada para Loja";
+  const chamados = [
+    // entrou em "Peça Enviada" há 10 dias -> atrasada
+    { ...base, Chave: 1, cliente: "Loja A", NomeStatus: enviada },
+    // entrou há exatamente 7 dias -> no limite, não atrasada
+    { ...base, Chave: 2, cliente: "Loja A", NomeStatus: enviada },
+    // sem histórico: fallback pro diasParado (61 dias) -> atrasada
+    { ...base, Chave: 3, cliente: "Loja B", NomeStatus: enviada },
+    // histórico defasado (status diferente do atual): fallback pro diasParado -> atrasada
+    { ...base, Chave: 4, cliente: "Loja B", NomeStatus: enviada },
+    // aguardando estoque há muito tempo não conta como peça na loja
+    { ...base, Chave: 5, cliente: "Loja B", NomeStatus: "Aguardando Peça do Estoque" },
+  ];
+  const historicoMap = new Map([
+    [1, { statusAtual: enviada, dataEntradaStatusAtual: "2026-08-21" }],
+    [2, { statusAtual: enviada, dataEntradaStatusAtual: "2026-08-24" }],
+    [4, { statusAtual: "Aguardando Peça do Estoque", dataEntradaStatusAtual: "2026-08-30" }],
+    [5, { statusAtual: "Aguardando Peça do Estoque", dataEntradaStatusAtual: "2026-07-01" }],
+  ]);
+
+  const resultado = buildAguardandoPeca(chamados, historicoMap, { hoje });
+  const porChave = Object.fromEntries(resultado.itens.map((i) => [i.chave, i]));
+
+  assert.equal(porChave[1].diasNoStatus, 10);
+  assert.equal(porChave[2].diasNoStatus, 7);
+  assert.equal(porChave[3].diasNoStatus, 61);
+  assert.equal(porChave[4].diasNoStatus, 61);
+  assert.equal(resultado.pecaNaLojaAtrasada, 3);
+  const lojaA = resultado.porLoja.find((l) => l.loja === "Loja A");
+  const lojaB = resultado.porLoja.find((l) => l.loja === "Loja B");
+  assert.equal(lojaA.pecaNaLojaAtrasada, 1);
+  assert.equal(lojaB.pecaNaLojaAtrasada, 2);
 });

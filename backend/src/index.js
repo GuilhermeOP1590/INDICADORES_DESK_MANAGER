@@ -1,20 +1,27 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
+import compression from "compression";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { indicadoresRouter } from "./routes/indicadores.js";
 import { pcmRouter } from "./routes/pcm.js";
+import { carteirasRouter } from "./routes/carteiras.js";
 import { basicAuth } from "./middleware/basicAuth.js";
 import { inicializar as inicializarPrioridades } from "./services/prioridades.js";
 import { inicializar as inicializarConfiguracaoEquipamentos } from "./services/configuracaoEquipamentos.js";
 import { inicializar as inicializarConfiguracaoIndicadores } from "./services/configuracaoIndicadores.js";
 import { inicializar as inicializarPcmPessoas } from "./services/pcmPessoas.js";
 import { inicializar as inicializarPcmAtribuicoes } from "./services/pcmAtribuicoes.js";
+import { inicializar as inicializarCarteiras } from "./services/carteiras.js";
+import { inicializarPersistencia as inicializarPersistenciaHistorico } from "./services/historicoChamado.js";
+import { carregarChamadosEnriquecidos } from "./services/enriquecimento.js";
 
 const app = express();
 
 app.use(cors());
+// Comprime (gzip) as respostas: JSON (listas de chamados de vários MB) e estáticos.
+app.use(compression());
 app.use(express.json());
 
 // /api/health precisa continuar acessível sem autenticação (health checks do Render não
@@ -25,6 +32,7 @@ app.use(basicAuth);
 
 app.use("/api", indicadoresRouter);
 app.use("/api", pcmRouter);
+app.use("/api", carteirasRouter);
 
 // Serve o build do frontend (frontend/dist) a partir do mesmo processo Express — um único
 // serviço no Render cobre API e estáticos. Se frontend/dist ainda não existir (build não
@@ -32,12 +40,28 @@ app.use("/api", pcmRouter);
 // processo.
 const FRONTEND_DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../frontend/dist");
 
-app.use(express.static(FRONTEND_DIST));
+// Arquivos em /assets/ têm hash no nome (build do Vite), então podem ser cacheados "pra sempre";
+// o index.html precisa sempre ser revalidado pra pegar o build novo após deploy.
+app.use(
+  express.static(FRONTEND_DIST, {
+    setHeaders(res, caminhoArquivo) {
+      const normalizado = caminhoArquivo.replace(/\\/g, "/");
+      if (normalizado.includes("/assets/")) {
+        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      } else if (normalizado.endsWith("/index.html")) {
+        res.setHeader("Cache-Control", "no-cache");
+      }
+    },
+  })
+);
 
 // Fallback de SPA: o frontend usa react-router-dom com BrowserRouter, então rotas
 // client-side (ex.: /manutencao) precisam servir o mesmo index.html. Como /api já foi
 // montado antes, requests para /api/* não chegam aqui.
-app.get("*", (req, res) => res.sendFile(path.join(FRONTEND_DIST, "index.html")));
+app.get("*", (req, res) => {
+  res.setHeader("Cache-Control", "no-cache");
+  res.sendFile(path.join(FRONTEND_DIST, "index.html"));
+});
 
 const port = process.env.PORT || 3001;
 
@@ -51,12 +75,23 @@ try {
     inicializarConfiguracaoIndicadores(),
     inicializarPcmPessoas(),
     inicializarPcmAtribuicoes(),
+    inicializarCarteiras(),
   ]);
 } catch (error) {
   console.error("Falha ao inicializar configurações a partir do Supabase:", error);
   process.exit(1);
 }
 
+// Histórico persistido de chamados finalizados: é só cache, então NÃO entra no Promise.all fatal
+// acima nem bloqueia o listen — falhas viram console.warn dentro de inicializarPersistencia().
+inicializarPersistenciaHistorico();
+
 app.listen(port, () => {
   console.log(`Backend rodando em http://localhost:${port}`);
+
+  // Warm-up em background: já deixa chamados/usuários/subcategorias/UF em cache, pra primeira
+  // tela aberta não pagar a carga inteira do Desk.
+  carregarChamadosEnriquecidos().catch((erro) => {
+    console.error("Falha no warm-up do cache de chamados:", erro);
+  });
 });

@@ -176,6 +176,7 @@ export function buildAguardandoPeca(chamados, historicoMap, { hoje = new Date() 
   const itens = pendentes
     .map((c) => {
       const historico = historicoMap.get(c.Chave);
+      const diasParado = diasEmAberto(c.DataCriacao, hoje);
       return {
         chave: c.Chave,
         codChamado: c.CodChamado,
@@ -185,18 +186,94 @@ export function buildAguardandoPeca(chamados, historicoMap, { hoje = new Date() 
         uf: c.uf ?? null,
         operador: [c.NomeOperador, c.SobrenomeOperador].filter(Boolean).join(" ") || "Sem operador",
         dataCriacao: c.DataCriacao,
-        diasParado: diasEmAberto(c.DataCriacao, hoje),
+        status: c.NomeStatus,
+        diasParado,
+        diasNoStatus: diasNoStatusAtual(c, historico, diasParado, hoje),
         causa: historico?.causa ?? null,
         ics: historico?.ics ?? [],
       };
     })
     .sort((a, b) => (b.diasParado ?? 0) - (a.diasParado ?? 0));
 
+  const [STATUS_ESTOQUE, STATUS_ENVIADA] = STATUS_AGUARDANDO_PECA;
+  const porStatus = Object.fromEntries(
+    STATUS_AGUARDANDO_PECA.map((status) => [status, itens.filter((i) => i.status === status).length])
+  );
+
   return {
     total: itens.length,
     diasParadoMaisAntigo: itens[0]?.diasParado ?? null,
+    porStatus,
+    pecaNaLojaAtrasada: itens.filter(pecaNaLojaAtrasada).length,
+    porLoja: agruparAguardandoPecaPorLoja(itens, STATUS_ESTOQUE, STATUS_ENVIADA),
     itens,
   };
+}
+
+// Peça que já chegou na loja ("Peça Enviada para Loja") e segue sem instalação há mais que
+// isso vira alerta: o gargalo deixou de ser o estoque e passou a ser a execução na loja.
+export const LIMITE_PECA_NA_LOJA_DIAS = 7;
+
+// Faixas de idade (por diasParado, contado desde a abertura) pro painel por loja — mostram se
+// a pendência da loja é recente ou está envelhecendo.
+export const FAIXAS_IDADE = [
+  { chave: "0-7", max: 7 },
+  { chave: "8-15", max: 15 },
+  { chave: "16-30", max: 30 },
+  { chave: "30+", max: Infinity },
+];
+
+function faixaDeIdade(dias) {
+  if (dias === null || dias === undefined) return null;
+  return FAIXAS_IDADE.find((f) => dias <= f.max).chave;
+}
+
+// Há quantos dias o chamado está no status ATUAL: usa a data de entrada no status extraída do
+// histórico de interações (historicoChamado.js#extrairEntradaStatusAtual) quando ela bate com o
+// status que a listagem mostra; sem histórico (ou histórico defasado), cai pro diasParado.
+function diasNoStatusAtual(chamado, historico, diasParado, hoje) {
+  if (historico?.dataEntradaStatusAtual && historico.statusAtual === chamado.NomeStatus) {
+    const dias = diasEmAberto(historico.dataEntradaStatusAtual, hoje);
+    if (dias !== null) return dias;
+  }
+  return diasParado;
+}
+
+function pecaNaLojaAtrasada(item) {
+  return item.status === STATUS_AGUARDANDO_PECA[1] && (item.diasNoStatus ?? 0) > LIMITE_PECA_NA_LOJA_DIAS;
+}
+
+// Resumo "fechadinho" por loja: quantos chamados em cada um dos 2 status de peça + o mais
+// antigo parado. Ordena pela loja com mais pendências (desempate alfabético).
+function agruparAguardandoPecaPorLoja(itens, statusEstoque, statusEnviada) {
+  const porLoja = new Map();
+  for (const item of itens) {
+    const loja = item.cliente ?? "Sem loja";
+    if (!porLoja.has(loja)) {
+      porLoja.set(loja, {
+        loja,
+        uf: item.uf,
+        total: 0,
+        aguardandoEstoque: 0,
+        enviadaParaLoja: 0,
+        pecaNaLojaAtrasada: 0,
+        diasMaisAntigo: null,
+        faixas: Object.fromEntries(FAIXAS_IDADE.map((f) => [f.chave, 0])),
+      });
+    }
+    const grupo = porLoja.get(loja);
+    grupo.total += 1;
+    if (pecaNaLojaAtrasada(item)) grupo.pecaNaLojaAtrasada += 1;
+    const faixa = faixaDeIdade(item.diasParado);
+    if (faixa) grupo.faixas[faixa] += 1;
+    if (item.status === statusEstoque) grupo.aguardandoEstoque += 1;
+    if (item.status === statusEnviada) grupo.enviadaParaLoja += 1;
+    if (!grupo.uf && item.uf) grupo.uf = item.uf;
+    if (item.diasParado !== null && (grupo.diasMaisAntigo === null || item.diasParado > grupo.diasMaisAntigo)) {
+      grupo.diasMaisAntigo = item.diasParado;
+    }
+  }
+  return [...porLoja.values()].sort((a, b) => b.total - a.total || a.loja.localeCompare(b.loja, "pt-BR"));
 }
 
 // porCausa e aguardandoAprovacao.jaAvaliados só existem quando o chamado foi enriquecido

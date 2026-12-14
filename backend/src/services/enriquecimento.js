@@ -69,6 +69,16 @@ export function anexarSlaNivel(chamados) {
   return chamados.map((chamado) => ({ ...chamado, ...parseSlaNivel(chamado.NomePrioridade) }));
 }
 
+// Memoização por identidade: os caches de origem (chamados, subcategorias, usuários, UF) devolvem
+// sempre o mesmo objeto até a próxima recarga, então se TODAS as referências forem as mesmas da
+// última chamada o resultado enriquecido também é — evita reclassificar milhares de chamados a cada
+// request. Quem consome o resultado NÃO deve mutar o array/objetos devolvidos.
+let ultimoEnriquecimento = null; // { entradas: [...], resultado }
+
+function mesmasEntradas(a, b) {
+  return a.length === b.length && a.every((valor, indice) => valor === b[indice]);
+}
+
 export async function carregarChamadosEnriquecidos({ forceRefresh = false } = {}) {
   const [
     { data: chamados, total: totalOriginal },
@@ -86,6 +96,11 @@ export async function carregarChamadosEnriquecidos({ forceRefresh = false } = {}
     fetchNomePorUsuario({ forceRefresh }),
   ]);
 
+  const entradas = [chamados, totalOriginal, subCategoriaIndex, clientePorUsuario, codigoClientePorUsuario, ufPorCodigoCliente, nomePorUsuario];
+  if (ultimoEnriquecimento && mesmasEntradas(ultimoEnriquecimento.entradas, entradas)) {
+    return ultimoEnriquecimento.resultado;
+  }
+
   const enriquecidos = enriquecerChamados(chamados, {
     subCategoriaIndex,
     clientePorUsuario,
@@ -94,5 +109,7 @@ export async function carregarChamadosEnriquecidos({ forceRefresh = false } = {}
     nomePorUsuario,
   });
 
-  return { chamados: enriquecidos, totalOriginal };
+  const resultado = { chamados: enriquecidos, totalOriginal };
+  ultimoEnriquecimento = { entradas, resultado };
+  return resultado;
 }

@@ -6,6 +6,7 @@ import {
   extrairNomeEmpresa,
   extrairTempoAguardandoPecaDias,
   extrairDataDecisao,
+  extrairEntradaStatusAtual,
   ttlPara,
 } from "./historicoChamado.js";
 
@@ -150,4 +151,32 @@ test("extrairDataDecisao retorna null quando o chamado ainda está Aguardando Ap
     { Status: [{ text: "Aberto" }], DataAcao: "20-08-2026" },
   ];
   assert.equal(extrairDataDecisao(interacoes), null);
+});
+
+test("extrairEntradaStatusAtual pega a entrada mais antiga da sequência contínua do status atual", () => {
+  const interacoes = [
+    { Status: [{ text: "Peça Enviada para Loja" }], DataAcao: "12-08-2026" },
+    { Status: [{ text: "Peça Enviada para Loja" }], DataAcao: "10-08-2026" },
+    { Status: [{ text: "Aguardando Peça do Estoque" }], DataAcao: "05-08-2026" },
+    { Status: [{ text: "Peça Enviada para Loja" }], DataAcao: "01-08-2026" },
+  ];
+  assert.deepEqual(extrairEntradaStatusAtual(interacoes), {
+    statusAtual: "Peça Enviada para Loja",
+    dataEntradaStatusAtual: "2026-08-10",
+  });
+});
+
+test("extrairEntradaStatusAtual ignora interações sem status e retorna null sem interações", () => {
+  const interacoes = [
+    { DataAcao: "15-08-2026" },
+    { Status: [{ text: "Peça Enviada para Loja" }], DataAcao: "12-08-2026" },
+    { Status: [], DataAcao: "11-08-2026" },
+    { Status: [{ text: "Peça Enviada para Loja" }], DataAcao: "09-08-2026" },
+    { Status: [{ text: "Em Andamento" }], DataAcao: "01-08-2026" },
+  ];
+  assert.deepEqual(extrairEntradaStatusAtual(interacoes), {
+    statusAtual: "Peça Enviada para Loja",
+    dataEntradaStatusAtual: "2026-08-09",
+  });
+  assert.deepEqual(extrairEntradaStatusAtual([]), { statusAtual: null, dataEntradaStatusAtual: null });
 });

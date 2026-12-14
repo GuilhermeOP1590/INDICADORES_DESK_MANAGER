@@ -1,6 +1,6 @@
 import { deskPost } from "./deskApi.js";
+import { criarCacheSwr } from "./cacheSwr.js";
 
-let cache = { data: null, fetchedAt: 0 };
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
 // A API pagina em blocos de até 3000 registros. "Tatual" define a partir de
@@ -22,13 +22,17 @@ async function fetchAllChamados() {
   return { data: all, total };
 }
 
-export async function fetchChamados({ forceRefresh = false } = {}) {
-  const isStale = Date.now() - cache.fetchedAt > CACHE_TTL_MS;
-
-  if (!cache.data || isStale || forceRefresh) {
+// Stale-while-revalidate: com cache vencido, devolve a lista atual na hora e atualiza em
+// background — a paginação completa no Desk leva vários segundos e não deve travar a tela.
+const cache = criarCacheSwr({
+  nome: "chamados",
+  ttlMs: CACHE_TTL_MS,
+  carregar: async () => {
     const { data, total } = await fetchAllChamados();
-    cache = { data, total, fetchedAt: Date.now() };
-  }
+    return { data, total, fetchedAt: Date.now() };
+  },
+});
 
-  return cache;
+export async function fetchChamados({ forceRefresh = false } = {}) {
+  return cache.obter({ forceRefresh });
 }

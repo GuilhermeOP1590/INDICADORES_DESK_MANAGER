@@ -1,5 +1,6 @@
 import { callDeskMcpTool } from "./deskMcp.js";
 import { isFinalizado } from "./indicadores.js";
+import { getSupabaseClient } from "./supabaseClient.js";
 
 const TTL_MS_ABERTO = 15 * 60 * 1000;
 // Uma vez finalizado, causa/valor/dataAprovacao do chamado não mudam mais (foram lançados e
@@ -8,7 +9,80 @@ const TTL_MS_ABERTO = 15 * 60 * 1000;
 // chamado for reaberto (DataFinalizacao volta a vazio), a próxima leitura já entra como "aberto"
 // e usa o TTL curto de novo.
 const TTL_MS_FINALIZADO = 30 * 24 * 60 * 60 * 1000;
-const cache = new Map(); // chave -> { expiresAt, historico }
+// Chaves sempre normalizadas pra string (chaveCache) — o JSON persistido só tem chaves string,
+// e assim número/string da API caem na mesma entrada.
+const cache = new Map(); // chaveCache -> { expiresAt, historico, finalizado }
+// Dedupe em voo: duas telas pedindo o mesmo chamado ao mesmo tempo compartilham a mesma busca.
+const emVoo = new Map(); // chave -> Promise<historico>
+
+// Persistência do histórico de chamados FINALIZADOS no Supabase (tabela cache_kv), pra não ter que
+// reconsultar milhares de chamados no Desk a cada restart do servidor. É só cache: qualquer falha
+// (tabela inexistente, rede, env ausente) vira console.warn e o app segue só com a memória.
+const CHAVE_PERSISTENCIA = "historico_finalizados";
+const DEBOUNCE_PERSISTENCIA_MS = 30 * 1000;
+let timerPersistencia = null;
+
+function persistenciaHabilitada() {
+  return Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
+}
+
+// Carrega o histórico persistido para o cache em memória (ignorando expirados). Nunca lança.
+export async function inicializarPersistencia() {
+  if (!persistenciaHabilitada()) return 0;
+  try {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from("cache_kv")
+      .select("payload")
+      .eq("key", CHAVE_PERSISTENCIA)
+      .maybeSingle();
+    if (error) throw error;
+
+    const agora = Date.now();
+    let carregados = 0;
+    for (const [chave, entrada] of Object.entries(data?.payload ?? {})) {
+      if (!entrada || !entrada.historico || !(entrada.expiresAt > agora)) continue;
+      if (cache.has(chave)) continue;
+      cache.set(chave, { historico: entrada.historico, expiresAt: entrada.expiresAt, finalizado: true });
+      carregados++;
+    }
+    console.log(`Histórico persistido carregado: ${carregados} chamados finalizados.`);
+    return carregados;
+  } catch (erro) {
+    console.warn("Não foi possível carregar o histórico persistido do Supabase (seguindo só com memória):", erro?.message ?? erro);
+    return 0;
+  }
+}
+
+async function persistirAgora() {
+  try {
+    const agora = Date.now();
+    const payload = {};
+    for (const [chave, entrada] of cache) {
+      if (entrada.finalizado && entrada.expiresAt > agora) {
+        payload[chave] = { historico: entrada.historico, expiresAt: entrada.expiresAt };
+      }
+    }
+    const supabase = getSupabaseClient();
+    const { error } = await supabase
+      .from("cache_kv")
+      .upsert({ key: CHAVE_PERSISTENCIA, payload, fetched_at: new Date().toISOString() });
+    if (error) throw error;
+  } catch (erro) {
+    console.warn("Não foi possível persistir o histórico de chamados finalizados no Supabase:", erro?.message ?? erro);
+  }
+}
+
+// Debounce: várias entradas novas em sequência (ex.: um lote de 60 em paralelo) viram um upsert só.
+function agendarPersistencia() {
+  if (!persistenciaHabilitada() || timerPersistencia) return;
+  timerPersistencia = setTimeout(() => {
+    timerPersistencia = null;
+    persistirAgora();
+  }, DEBOUNCE_PERSISTENCIA_MS);
+  // Não segura o processo vivo (ex.: testes, shutdown) só por causa da persistência pendente.
+  timerPersistencia.unref?.();
+}
 
 export function ttlPara(finalizado) {
   return finalizado ? TTL_MS_FINALIZADO : TTL_MS_ABERTO;
@@ -180,12 +254,42 @@ export function extrairTempoAguardandoPecaDias(interacoes) {
   return Math.round(diasTotal * 10) / 10;
 }
 
+// Status atual do chamado (o da interação mais recente que tem status) e a data em que ele
+// ENTROU nesse status pela última vez — varre da mais recente pra mais antiga enquanto o
+// status continuar o mesmo; a entrada mais antiga dessa sequência contínua é a data de entrada.
+// Interações sem status são ignoradas (não quebram a sequência). Usado pra medir há quantos
+// dias o chamado está no status atual (ex.: "Peça Enviada para Loja" sem instalação).
+export function extrairEntradaStatusAtual(interacoes) {
+  let statusAtual = null;
+  let dataEntrada = null;
+  for (const interacao of interacoes) {
+    const status = interacao.Status?.[0]?.text;
+    if (!status) continue;
+    if (statusAtual === null) statusAtual = status;
+    if (status !== statusAtual) break;
+    if (interacao.DataAcao) dataEntrada = paraIso(interacao.DataAcao);
+  }
+  return { statusAtual, dataEntradaStatusAtual: dataEntrada };
+}
+
 export async function obterHistoricoChamado({ chave, codChamado, finalizado = false }, { forceRefresh = false } = {}) {
-  const cacheado = cache.get(chave);
+  const chaveCache = String(chave);
+  const cacheado = cache.get(chaveCache);
   if (!forceRefresh && cacheado && cacheado.expiresAt > Date.now()) {
     return cacheado.historico;
   }
 
+  const existente = emVoo.get(chaveCache);
+  if (existente) return existente;
+
+  const promessa = buscarHistoricoChamado({ chave, codChamado, finalizado }).finally(() => {
+    emVoo.delete(chaveCache);
+  });
+  emVoo.set(chaveCache, promessa);
+  return promessa;
+}
+
+async function buscarHistoricoChamado({ chave, codChamado, finalizado }) {
   const interacoes = await fetchInteracoes({ chave, codChamado });
   const historico = {
     causa: extrairCausa(interacoes),
@@ -197,9 +301,11 @@ export async function obterHistoricoChamado({ chave, codChamado, finalizado = fa
     ics: extrairIcs(interacoes),
     horimetro: extrairHorimetro(interacoes),
     tempoAguardandoPecaDias: extrairTempoAguardandoPecaDias(interacoes),
+    ...extrairEntradaStatusAtual(interacoes),
   };
 
-  cache.set(chave, { historico, expiresAt: Date.now() + ttlPara(finalizado) });
+  cache.set(String(chave), { historico, expiresAt: Date.now() + ttlPara(finalizado), finalizado });
+  if (finalizado) agendarPersistencia();
   return historico;
 }
 
@@ -233,6 +339,8 @@ export async function obterHistoricoEmLote(chamados, { concorrencia = 60, forceR
       ics: [],
       horimetro: null,
       tempoAguardandoPecaDias: 0,
+      statusAtual: null,
+      dataEntradaStatusAtual: null,
     }))
   );
 
