@@ -4,7 +4,7 @@
 // e imprimir só a folha.
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
-import logoEconomart from "../assets/economart-logo.png";
+import logoEconomart from "../assets/economart-logo-documento.png";
 import { formatBR } from "../lib/datas.js";
 
 const STATUS_PECA_NA_LOJA = "Peça Enviada para Loja";

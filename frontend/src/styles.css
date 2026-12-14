@@ -1150,7 +1150,7 @@ tbody tr { content-visibility: auto; contain-intrinsic-size: auto 36px; }
   border-bottom: 2px solid #111;
 }
 
-.carteira-folha-logo { height: 34px; width: auto; }
+.carteira-folha-logo { height: 52px; width: auto; max-width: 260px; object-fit: contain; }
 .carteira-folha-titulo { flex: 1; }
 .carteira-folha-titulo h1 { margin: 0; font-size: 18px; letter-spacing: 1px; color: #111; }
 .carteira-folha-titulo span { font-size: 10px; color: #555; }
