@@ -268,3 +268,24 @@ export async function darBaixaCarteira(id, itens) {
 export async function excluirCarteira(id) {
   return enviarJson(`/api/carteiras/${encodeURIComponent(id)}`, "DELETE", undefined, "Falha ao excluir carteira");
 }
+
+export function fetchCarteiraVeiculos(dataVisita) {
+  return getJson("/api/carteiras/veiculos", { dataVisita });
+}
+
+// Frota (Configurações → Frota)
+export function fetchFrota() {
+  return getJson("/api/frota", {});
+}
+
+export async function criarVeiculo(dados) {
+  return enviarJson("/api/frota", "POST", dados, "Falha ao cadastrar veículo");
+}
+
+export async function atualizarVeiculo(id, dados) {
+  return enviarJson(`/api/frota/${encodeURIComponent(id)}`, "PUT", dados, "Falha ao atualizar veículo");
+}
+
+export async function excluirVeiculo(id) {
+  return enviarJson(`/api/frota/${encodeURIComponent(id)}`, "DELETE", undefined, "Falha ao excluir veículo");
+}

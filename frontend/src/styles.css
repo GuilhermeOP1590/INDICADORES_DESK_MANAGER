@@ -1130,6 +1130,9 @@ tbody tr { content-visibility: auto; contain-intrinsic-size: auto 36px; }
 
 .carteira-overlay-acoes { display: flex; gap: 8px; }
 
+.frota-form { flex-wrap: wrap; }
+.frota-form .search-input { min-width: 200px; }
+
 /* A folha é sempre "papel": fundo branco e texto preto, mesmo no tema escuro. */
 .carteira-folha {
   position: relative;
