@@ -51,7 +51,7 @@ export default function CarteiraTrabalho() {
           onImprimir={setImpressao}
         />
       ) : (
-        <CarteirasLista key={aba} situacao={aba} onImprimir={setImpressao} />
+        <CarteirasLista key={aba} situacao={aba} onImprimir={setImpressao} onTotais={setTotais} />
       )}
 
       {impressao && (
