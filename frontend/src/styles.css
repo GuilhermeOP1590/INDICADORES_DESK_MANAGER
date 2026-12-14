@@ -1135,11 +1135,11 @@ tbody tr { content-visibility: auto; contain-intrinsic-size: auto 36px; }
   position: relative;
   background: #fff;
   color: #111;
-  width: 210mm;
+  width: 297mm;
   max-width: 100%;
-  min-height: 297mm;
+  min-height: 210mm;
   margin: 0 auto;
-  padding: 12mm;
+  padding: 10mm;
   box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 11px;
@@ -1210,11 +1210,11 @@ tbody tr { content-visibility: auto; contain-intrinsic-size: auto 36px; }
 .carteira-folha-tabela tbody tr:hover { background: transparent; }
 
 .carteira-col-num { width: 22px; text-align: center; }
-.carteira-col-urg { width: 82px; }
-.carteira-col-prazo { width: 62px; white-space: nowrap; }
-.carteira-col-servico { width: 150px; }
-.carteira-col-hora { width: 72px; white-space: nowrap; color: #333; }
-.carteira-col-sit { width: 82px; white-space: nowrap; }
+.carteira-col-urg { width: 90px; }
+.carteira-col-prazo { width: 66px; white-space: nowrap; }
+.carteira-col-servico { width: 260px; }
+.carteira-col-hora { width: 80px; white-space: nowrap; color: #333; }
+.carteira-col-sit { width: 96px; white-space: nowrap; }
 
 .carteira-item-titulo { font-size: 11px; }
 .carteira-item-titulo .carteira-selo { margin-left: 6px; }
@@ -1222,7 +1222,7 @@ tbody tr { content-visibility: auto; contain-intrinsic-size: auto 36px; }
 .carteira-item-desc { color: #333; font-size: 9.5px; margin-top: 3px; font-style: italic; }
 .carteira-item-obs { font-size: 9.5px; margin-top: 3px; font-weight: 600; }
 .carteira-urgente { font-weight: 700; font-size: 9px; color: #b00020; margin-top: 3px; }
-.carteira-espaco-escrita { min-height: 60px; }
+.carteira-espaco-escrita { min-height: 54px; }
 
 .carteira-folha-caixa {
   border: 1px solid #999;
@@ -1257,7 +1257,7 @@ tbody tr { content-visibility: auto; contain-intrinsic-size: auto 36px; }
 }
 
 @media print {
-  @page { size: A4; margin: 12mm; }
+  @page { size: A4 landscape; margin: 10mm; }
 
   body.carteira-imprimindo { background: #fff; }
   body.carteira-imprimindo > *:not(.carteira-overlay) { display: none !important; }

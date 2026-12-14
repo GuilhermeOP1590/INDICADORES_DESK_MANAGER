@@ -8,7 +8,7 @@ import logoEconomart from "../assets/economart-logo-documento.png";
 import { formatBR } from "../lib/datas.js";
 
 const STATUS_PECA_NA_LOJA = "Peça Enviada para Loja";
-const LIMITE_DESCRICAO = 220;
+const LIMITE_DESCRICAO = 400;
 
 function truncar(texto, limite) {
   const limpo = (texto ?? "").replace(/\s+/g, " ").trim();
