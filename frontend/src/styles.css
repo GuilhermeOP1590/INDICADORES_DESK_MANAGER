@@ -1052,6 +1052,20 @@ tbody tr { content-visibility: auto; contain-intrinsic-size: auto 36px; }
 .carteira-tabela-selecao select.carteira-campo-invalido { border-color: var(--status-critical); }
 .carteira-linha-marcada { background: rgba(42, 120, 214, 0.08); }
 .carteira-linha-bloqueada { opacity: 0.6; }
+.carteira-celula-controles { white-space: nowrap; }
+.carteira-btn-expandir {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-secondary);
+  padding: 0 6px 0 0;
+}
+.carteira-assunto-clicavel { cursor: pointer; }
+.carteira-linha-detalhe td { background: rgba(42, 120, 214, 0.04); }
+.carteira-detalhe { display: flex; flex-direction: column; gap: 6px; padding: 4px 8px; font-size: 12px; }
+.carteira-detalhe-meta { display: flex; flex-wrap: wrap; gap: 16px; color: var(--text-secondary); }
+.carteira-detalhe-descricao { margin: 0; white-space: pre-wrap; line-height: 1.45; }
 
 .carteira-selo {
   display: inline-block;

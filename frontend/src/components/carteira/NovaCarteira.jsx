@@ -1,0 +1,485 @@
+// frontend/src/components/carteira/NovaCarteira.jsx
+// Montagem da carteira: loja, seleção de chamados (com busca e detalhe), urgência/prazo,
+// técnico e data. Salva (gravando no PCM) e abre a impressão.
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import {
+  criarCarteira,
+  fetchCarteira,
+  fetchCarteiraChamadosAbertos,
+  fetchCarteiraLojas,
+  fetchCarteiraTecnicos,
+} from "../../api.js";
+import { SortableTh } from "../SortableTh.jsx";
+import { useSort } from "../../lib/useSort.js";
+import { formatBR, formatISO } from "../../lib/datas.js";
+import { chamadoCombinaBusca } from "../../lib/carteiraBusca.js";
+import { STATUS_PECA_NA_LOJA, URGENCIAS } from "./constantes.js";
+
+// Mesma ordem da folha gerada pelo backend (GET /carteiras/:id) — usada só na pré-visualização,
+// que é montada aqui no navegador sem salvar.
+function ordenarParaImpressao(itens) {
+  const peso = (u) => (URGENCIAS.includes(u) ? URGENCIAS.indexOf(u) : URGENCIAS.length);
+  return [...itens].sort((a, b) => {
+    const porUrgencia = peso(a.urgencia) - peso(b.urgencia);
+    if (porUrgencia !== 0) return porUrgencia;
+    const pecaA = a.statusNaEmissao === STATUS_PECA_NA_LOJA ? 0 : 1;
+    const pecaB = b.statusNaEmissao === STATUS_PECA_NA_LOJA ? 0 : 1;
+    if (pecaA !== pecaB) return pecaA - pecaB;
+    return (b.diasEmAberto ?? 0) - (a.diasEmAberto ?? 0);
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Nova carteira
+// ---------------------------------------------------------------------------------------------
+
+export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) {
+  const [lojas, setLojas] = useState({ status: "loading", lista: [], error: null });
+  const [tecnicos, setTecnicos] = useState([]);
+  const [loja, setLoja] = useState(lojaInicial);
+  const [chamados, setChamados] = useState({ status: "idle", lista: [], uf: null, error: null });
+  const [filtroArea, setFiltroArea] = useState("");
+  const [filtroStatus, setFiltroStatus] = useState("");
+  const [busca, setBusca] = useState("");
+  const [expandidos, setExpandidos] = useState(() => new Set());
+  const [selecionados, setSelecionados] = useState(() => new Set());
+  const [edicoes, setEdicoes] = useState({}); // codChamado -> { urgencia?, prazo? }
+  const [tecnico, setTecnico] = useState("");
+  const [dataVisita, setDataVisita] = useState(() => formatISO(new Date()));
+  const [orientacoes, setOrientacoes] = useState("");
+  const [erro, setErro] = useState(null);
+  const [aviso, setAviso] = useState(null);
+  const [salvando, setSalvando] = useState(false);
+  const preMarcacaoFeita = useRef(false);
+
+  useEffect(() => {
+    fetchCarteiraLojas()
+      .then(({ lojas: lista }) => setLojas({ status: "ready", lista, error: null }))
+      .catch((error) => setLojas({ status: "error", lista: [], error: error.message }));
+    fetchCarteiraTecnicos()
+      .then(({ tecnicos: lista }) => setTecnicos(lista))
+      .catch((error) => setErro(`Falha ao carregar técnicos: ${error.message}`));
+  }, []);
+
+  async function carregarChamados(lojaAlvo, { manterSelecao = false } = {}) {
+    if (!lojaAlvo) {
+      setChamados({ status: "idle", lista: [], uf: null, error: null });
+      return;
+    }
+    setChamados((s) => ({ ...s, status: "loading" }));
+    try {
+      const resposta = await fetchCarteiraChamadosAbertos(lojaAlvo);
+      setChamados({ status: "ready", lista: resposta.chamados, uf: resposta.uf, error: null });
+      if (!manterSelecao) {
+        setSelecionados(new Set());
+        setEdicoes({});
+      }
+    } catch (error) {
+      setChamados({ status: "error", lista: [], uf: null, error: error.message });
+    }
+  }
+
+  useEffect(() => {
+    carregarChamados(loja);
+    setFiltroArea("");
+    setFiltroStatus("");
+    setBusca("");
+    setExpandidos(new Set());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loja]);
+
+  // Contrato com a tela "Aguardando Peça": ?loja=X&pre=pecaEnviada já chega com os chamados de
+  // peça enviada marcados. Só na primeira carga da loja vinda da URL.
+  useEffect(() => {
+    if (!preMarcarPecaEnviada || preMarcacaoFeita.current) return;
+    if (chamados.status !== "ready" || loja !== lojaInicial) return;
+    preMarcacaoFeita.current = true;
+    const codigos = chamados.lista
+      .filter((c) => c.status === STATUS_PECA_NA_LOJA && !c.emCarteira)
+      .map((c) => c.codChamado);
+    setSelecionados(new Set(codigos));
+  }, [chamados, loja, lojaInicial, preMarcarPecaEnviada]);
+
+  const areas = useMemo(
+    () => [...new Set(chamados.lista.map((c) => c.especialidade).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR")),
+    [chamados.lista]
+  );
+  const statusDisponiveis = useMemo(
+    () => [...new Set(chamados.lista.map((c) => c.status).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR")),
+    [chamados.lista]
+  );
+
+  const filtrados = useMemo(
+    () =>
+      chamados.lista.filter(
+        (c) =>
+          (!filtroArea || c.especialidade === filtroArea) &&
+          (!filtroStatus || c.status === filtroStatus) &&
+          chamadoCombinaBusca(c, busca)
+      ),
+    [chamados.lista, filtroArea, filtroStatus, busca]
+  );
+
+  const { sorted, sortKey, sortDir, toggleSort } = useSort(filtrados, "diasEmAberto", "desc");
+
+  function urgenciaDe(c) {
+    return edicoes[c.codChamado]?.urgencia ?? c.urgencia ?? "";
+  }
+
+  function prazoDe(c) {
+    return edicoes[c.codChamado]?.prazo || dataVisita;
+  }
+
+  function editar(codChamado, campo, valor) {
+    setEdicoes((e) => ({ ...e, [codChamado]: { ...e[codChamado], [campo]: valor } }));
+  }
+
+  function alternar(codChamado) {
+    setSelecionados((s) => {
+      const novo = new Set(s);
+      if (novo.has(codChamado)) novo.delete(codChamado);
+      else novo.add(codChamado);
+      return novo;
+    });
+  }
+
+  function alternarExpandido(codChamado) {
+    setExpandidos((s) => {
+      const novo = new Set(s);
+      if (novo.has(codChamado)) novo.delete(codChamado);
+      else novo.add(codChamado);
+      return novo;
+    });
+  }
+
+  function selecionarTodos() {
+    setSelecionados((s) => {
+      const novo = new Set(s);
+      for (const c of filtrados) if (!c.emCarteira) novo.add(c.codChamado);
+      return novo;
+    });
+  }
+
+  const escolhidos = useMemo(
+    () => chamados.lista.filter((c) => selecionados.has(c.codChamado) && !c.emCarteira),
+    [chamados.lista, selecionados]
+  );
+
+  const resumo = useMemo(() => {
+    let criticasAltas = 0;
+    let maisAntiga = null;
+    for (const c of escolhidos) {
+      const u = edicoes[c.codChamado]?.urgencia ?? c.urgencia;
+      if (u === "Crítica" || u === "Alta") criticasAltas += 1;
+      if (maisAntiga === null || (c.diasEmAberto ?? 0) > maisAntiga) maisAntiga = c.diasEmAberto ?? 0;
+    }
+    return { total: escolhidos.length, criticasAltas, maisAntiga };
+  }, [escolhidos, edicoes]);
+
+  const tecnicoSelecionado = tecnicos.find((t) => t.pessoa === tecnico);
+
+  function validar() {
+    const problemas = [];
+    if (!loja) problemas.push("escolha a loja");
+    if (!tecnico) problemas.push("escolha o técnico");
+    if (!dataVisita) problemas.push("informe a data da visita");
+    if (escolhidos.length === 0) problemas.push("selecione ao menos uma atividade");
+    const semUrgencia = escolhidos.filter((c) => !urgenciaDe(c)).map((c) => c.codChamado);
+    if (semUrgencia.length > 0) problemas.push(`defina a urgência de ${semUrgencia.join(", ")}`);
+    return problemas;
+  }
+
+  function montarItens() {
+    return escolhidos.map((c) => ({ codChamado: c.codChamado, urgencia: urgenciaDe(c), prazo: prazoDe(c) }));
+  }
+
+  function preVisualizar() {
+    setAviso(null);
+    const itens = escolhidos.map((c) => ({
+      codChamado: c.codChamado,
+      assunto: c.assunto,
+      especialidade: c.especialidade,
+      statusNaEmissao: c.status,
+      urgencia: urgenciaDe(c) || "—",
+      prazo: prazoDe(c),
+      solicitante: c.solicitante,
+      ics: c.ics,
+      descricaoAbertura: c.descricaoAbertura,
+      diasEmAberto: c.diasEmAberto,
+    }));
+    onImprimir({
+      preVisualizacao: true,
+      carteira: {
+        id: null,
+        loja,
+        uf: chamados.uf,
+        tecnico,
+        grupo: tecnicoSelecionado?.grupo ?? null,
+        dataVisita,
+        orientacoes: orientacoes.trim(),
+        itens: ordenarParaImpressao(itens),
+      },
+    });
+  }
+
+  async function salvarEImprimir() {
+    setAviso(null);
+    const problemas = validar();
+    if (problemas.length > 0) {
+      setErro(`Antes de salvar: ${problemas.join("; ")}.`);
+      return;
+    }
+    setErro(null);
+    setSalvando(true);
+    try {
+      const criada = await criarCarteira({ loja, tecnico, dataVisita, orientacoes, itens: montarItens() });
+      const completa = await fetchCarteira(criada.id);
+      onImprimir({ preVisualizacao: false, carteira: completa });
+      setAviso(`Carteira ${criada.id} salva — técnico, urgência e prazo gravados no PCM.`);
+      setSelecionados(new Set());
+      setEdicoes({});
+      setOrientacoes("");
+      await carregarChamados(loja, { manterSelecao: true });
+    } catch (error) {
+      setErro(error.message);
+      // Em conflito (409) outro usuário pode ter emitido carteira com esses chamados — recarrega
+      // pra mostrar os selos "Na CT-xxxx".
+      carregarChamados(loja, { manterSelecao: true });
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  return (
+    <div className="carteira-layout">
+      <div className="carteira-principal">
+        <div className="filter-bar">
+          <select value={loja} onChange={(e) => setLoja(e.target.value)} disabled={lojas.status === "loading"}>
+            <option value="">{lojas.status === "loading" ? "Carregando lojas..." : "Escolha a loja..."}</option>
+            {lojas.lista.map((l) => (
+              <option key={l.loja} value={l.loja}>
+                {l.loja} ({l.abertos} aberto{l.abertos === 1 ? "" : "s"})
+              </option>
+            ))}
+            {loja && !lojas.lista.some((l) => l.loja === loja) && lojas.status === "ready" && (
+              <option value={loja}>{loja} (sem abertos)</option>
+            )}
+          </select>
+          <select value={filtroArea} onChange={(e) => setFiltroArea(e.target.value)} disabled={!loja}>
+            <option value="">Todas as áreas</option>
+            {areas.map((a) => (
+              <option key={a} value={a}>
+                {a}
+              </option>
+            ))}
+          </select>
+          <select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)} disabled={!loja}>
+            <option value="">Todos os status</option>
+            {statusDisponiveis.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+          <input
+            type="search"
+            className="search-input"
+            placeholder="Buscar código, assunto, descrição, IC..."
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            disabled={!loja}
+          />
+          {loja && (
+            <>
+              <button type="button" className="refresh-btn" onClick={selecionarTodos} disabled={filtrados.length === 0}>
+                Selecionar todos
+              </button>
+              <button type="button" className="refresh-btn" onClick={() => setSelecionados(new Set())} disabled={selecionados.size === 0}>
+                Limpar
+              </button>
+            </>
+          )}
+        </div>
+
+        {lojas.status === "error" && <div className="state-banner error">Erro ao carregar lojas: {lojas.error}</div>}
+        {chamados.status === "error" && <div className="state-banner error">Erro ao carregar chamados: {chamados.error}</div>}
+
+        {!loja && <p className="subtitle">Escolha uma loja para ver os chamados abertos.</p>}
+        {loja && chamados.status === "loading" && <p className="subtitle">Carregando chamados abertos da loja...</p>}
+
+        {loja && chamados.status === "ready" && (
+          <div className="panel full-width">
+            <table className="carteira-tabela-selecao">
+              <thead>
+                <tr>
+                  <th />
+                  <SortableTh label="Código" sortKeyName="codChamado" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+                  <SortableTh label="Assunto" sortKeyName="assunto" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+                  <SortableTh label="Área" sortKeyName="especialidade" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+                  <SortableTh label="Status" sortKeyName="status" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+                  <th>Urgência</th>
+                  <th>Prazo</th>
+                  <SortableTh label="Dias" sortKeyName="diasEmAberto" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} className="num" />
+                </tr>
+              </thead>
+              <tbody>
+                {sorted.map((c) => {
+                  const bloqueado = Boolean(c.emCarteira);
+                  const marcado = !bloqueado && selecionados.has(c.codChamado);
+                  const faltaUrgencia = marcado && !urgenciaDe(c);
+                  const aberto = expandidos.has(c.codChamado);
+                  return (
+                    <Fragment key={c.codChamado}>
+                      <tr className={`${marcado ? "carteira-linha-marcada" : ""} ${bloqueado ? "carteira-linha-bloqueada" : ""}`}>
+                        <td className="carteira-celula-controles">
+                          <button
+                            type="button"
+                            className="carteira-btn-expandir"
+                            aria-expanded={aberto}
+                            aria-label={aberto ? "Esconder descrição" : "Ver descrição"}
+                            title={aberto ? "Esconder descrição" : "Ver descrição"}
+                            onClick={() => alternarExpandido(c.codChamado)}
+                          >
+                            {aberto ? "▾" : "▸"}
+                          </button>
+                          <input type="checkbox" checked={marcado} disabled={bloqueado} onChange={() => alternar(c.codChamado)} />
+                        </td>
+                        <td>{c.codChamado}</td>
+                        <td className="carteira-assunto-clicavel" onClick={() => alternarExpandido(c.codChamado)}>
+                          {c.assunto}
+                          {bloqueado && (
+                            <span className="carteira-selo carteira-selo-emitida carteira-selo-inline">
+                              Na {c.emCarteira.id} · {c.emCarteira.tecnico}
+                            </span>
+                          )}
+                        </td>
+                        <td>{c.especialidade ?? "—"}</td>
+                        <td>
+                          {c.status}
+                          {c.status === STATUS_PECA_NA_LOJA && <span className="carteira-selo carteira-selo-peca carteira-selo-inline">peça na loja</span>}
+                        </td>
+                        <td>
+                          <select
+                            className={faltaUrgencia ? "carteira-campo-invalido" : ""}
+                            value={urgenciaDe(c)}
+                            disabled={bloqueado}
+                            onChange={(e) => editar(c.codChamado, "urgencia", e.target.value)}
+                          >
+                            <option value="">—</option>
+                            {URGENCIAS.map((u) => (
+                              <option key={u} value={u}>
+                                {u}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td>
+                          <input
+                            type="date"
+                            value={prazoDe(c)}
+                            disabled={bloqueado}
+                            onChange={(e) => editar(c.codChamado, "prazo", e.target.value)}
+                          />
+                        </td>
+                        <td className="num">{c.diasEmAberto ?? "—"}</td>
+                      </tr>
+                      {aberto && (
+                        <tr className="carteira-linha-detalhe">
+                          <td colSpan={8}>
+                            <div className="carteira-detalhe">
+                              <div className="carteira-detalhe-meta">
+                                {c.dataCriacao && (
+                                  <span>
+                                    <strong>Aberto em:</strong> {formatBR(c.dataCriacao)}
+                                  </span>
+                                )}
+                                {c.solicitante && (
+                                  <span>
+                                    <strong>Solicitante:</strong> {c.solicitante}
+                                  </span>
+                                )}
+                                {c.ics?.length > 0 && (
+                                  <span>
+                                    <strong>Equipamento/IC:</strong> {c.ics.join(", ")}
+                                  </span>
+                                )}
+                                {c.pessoaAtual && (
+                                  <span>
+                                    <strong>Com:</strong> {c.pessoaAtual}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="carteira-detalhe-descricao">
+                                {c.descricaoAbertura?.trim() || "Sem descrição de abertura."}
+                              </p>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+                {sorted.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="meta">
+                      Nenhum chamado aberto com esse filtro.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <aside className="carteira-painel">
+        <h3>Dados da carteira</h3>
+        <label className="carteira-campo">
+          <span>Técnico</span>
+          <select value={tecnico} onChange={(e) => setTecnico(e.target.value)}>
+            <option value="">Escolha o técnico...</option>
+            {tecnicos.map((t) => (
+              <option key={t.pessoa} value={t.pessoa}>
+                {t.pessoa} ({t.grupo})
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="carteira-campo">
+          <span>Data da visita</span>
+          <input type="date" value={dataVisita} onChange={(e) => setDataVisita(e.target.value)} />
+        </label>
+        <label className="carteira-campo">
+          <span>Orientações gerais</span>
+          <textarea rows={3} value={orientacoes} onChange={(e) => setOrientacoes(e.target.value)} placeholder="Ex.: procurar o gerente ao chegar" />
+        </label>
+
+        <div className="carteira-resumo">
+          <div>
+            <strong>{resumo.total}</strong>
+            <span>atividades</span>
+          </div>
+          <div>
+            <strong className={resumo.criticasAltas > 0 ? "carteira-texto-critico" : ""}>{resumo.criticasAltas}</strong>
+            <span>Críticas/Altas</span>
+          </div>
+          <div>
+            <strong>{resumo.maisAntiga !== null ? `${resumo.maisAntiga} d` : "—"}</strong>
+            <span>mais antiga</span>
+          </div>
+        </div>
+
+        {erro && <div className="state-banner error">{erro}</div>}
+        {aviso && <div className="state-banner carteira-aviso">{aviso}</div>}
+
+        <button type="button" className="carteira-btn-primario carteira-btn-bloco" onClick={salvarEImprimir} disabled={salvando}>
+          {salvando ? "Salvando..." : "Salvar e imprimir carteira"}
+        </button>
+        <button type="button" className="refresh-btn carteira-btn-bloco" onClick={preVisualizar} disabled={escolhidos.length === 0}>
+          Só pré-visualizar
+        </button>
+        <p className="meta">Ao salvar, técnico, urgência e prazo são gravados no PCM.</p>
+      </aside>
+    </div>
+  );
+}
