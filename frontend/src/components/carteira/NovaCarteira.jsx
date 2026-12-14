@@ -12,6 +12,7 @@ import {
 } from "../../api.js";
 import { SeletorEquipe } from "./SeletorEquipe.jsx";
 import { SeletorVeiculo } from "./SeletorVeiculo.jsx";
+import { SemanaProgramacao } from "./SemanaProgramacao.jsx";
 import { SortableTh } from "../SortableTh.jsx";
 import { useSort } from "../../lib/useSort.js";
 import { formatBR, formatISO } from "../../lib/datas.js";
@@ -55,6 +56,7 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
   const [erro, setErro] = useState(null);
   const [aviso, setAviso] = useState(null);
   const [salvando, setSalvando] = useState(false);
+  const [versaoProgramacao, setVersaoProgramacao] = useState(0); // recarrega o calendário após salvar
   const preMarcacaoFeita = useRef(false);
 
   useEffect(() => {
@@ -279,6 +281,7 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
       setOrientacoes("");
       await carregarChamados(loja, { manterSelecao: true });
       await carregarVeiculos(dataVisita);
+      setVersaoProgramacao((v) => v + 1);
     } catch (error) {
       setErro(error.message);
       // Em conflito (409) outro usuário pode ter emitido carteira com esses chamados — recarrega
@@ -290,6 +293,20 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
   }
 
   return (
+    <div>
+      <SemanaProgramacao
+        dataVisita={dataVisita}
+        onEscolherDia={setDataVisita}
+        versao={versaoProgramacao}
+        rascunho={{
+          loja,
+          equipe: equipeEstado.equipe,
+          responsavel: equipeEstado.responsavel,
+          veiculoId,
+          veiculoPlaca: veiculoSelecionado?.placaFormatada ?? null,
+          qtd: escolhidos.length,
+        }}
+      />
     <div className="carteira-layout">
       <div className="carteira-principal">
         <div className="filter-bar">
@@ -521,6 +538,7 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
         </button>
         <p className="meta">Ao salvar, o responsável, a urgência e o prazo são gravados no PCM (a equipe vai na observação).</p>
       </aside>
+    </div>
     </div>
   );
 }

@@ -960,6 +960,41 @@ tbody tr { content-visibility: auto; contain-intrinsic-size: auto 36px; }
   .carteira-layout { grid-template-columns: 1fr; }
 }
 
+/* Calendário semanal da programação (montagem da carteira) */
+.semana-prog { border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); padding: 10px 12px; margin-bottom: 14px; }
+.semana-prog-topo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.semana-prog-periodo { color: var(--text-secondary); font-size: 12px; }
+.semana-prog-nav { margin-left: auto; display: flex; gap: 6px; }
+.semana-prog-grade { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.semana-prog-dia { border: 1px solid var(--gridline); border-radius: 6px; padding: 4px; display: flex; flex-direction: column; gap: 4px; min-height: 92px; }
+.semana-prog-dia.hoje .semana-prog-cabecalho strong { color: var(--series-1); }
+.semana-prog-dia.escolhido { border: 2px solid var(--series-1); background: rgba(42, 120, 214, 0.05); }
+.semana-prog-cabecalho {
+  display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap;
+  background: transparent; border: none; padding: 2px 2px 4px; cursor: pointer; text-align: left;
+  color: var(--text-primary); border-bottom: 1px solid var(--gridline); width: 100%;
+}
+.semana-prog-cabecalho span { font-size: 10px; color: var(--text-muted); font-weight: 600; }
+.semana-prog-cabecalho strong { font-size: 13px; }
+.semana-prog-cabecalho em { font-size: 10px; color: var(--text-secondary); font-style: normal; margin-left: auto; }
+.semana-prog-cabecalho:hover strong { text-decoration: underline; }
+.semana-prog-cartao {
+  display: flex; flex-direction: column; gap: 1px; align-items: flex-start;
+  border: 1px solid var(--gridline); border-left: 3px solid var(--series-1); border-radius: 4px;
+  padding: 4px 6px; font-size: 11px; background: var(--page-plane); color: var(--text-secondary);
+}
+.semana-prog-cartao strong { color: var(--text-primary); font-size: 11.5px; }
+.semana-prog-cartao .carteira-selo { font-size: 10px; margin-top: 2px; }
+.semana-prog-cartao.rascunho { border: 1px dashed var(--series-1); border-left-width: 3px; background: rgba(42, 120, 214, 0.08); }
+.semana-prog-cartao.conflito { border-color: var(--status-critical); border-left-color: var(--status-critical); background: rgba(208, 59, 59, 0.08); }
+.semana-prog-tag { font-size: 10px; font-weight: 700; color: var(--series-1); text-transform: uppercase; }
+.semana-prog-vazio { font-size: 11px; color: var(--text-muted); padding: 2px; }
+.semana-prog-alerta { margin-top: 8px; background: rgba(208, 59, 59, 0.08); border: 1px solid rgba(208, 59, 59, 0.4); color: var(--text-primary); }
+
+@media (max-width: 960px) {
+  .semana-prog-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 .carteira-principal { min-width: 0; }
 
 .carteira-painel {
