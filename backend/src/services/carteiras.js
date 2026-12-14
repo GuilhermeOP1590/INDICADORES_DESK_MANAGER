@@ -24,7 +24,7 @@ export async function inicializar() {
 }
 
 export function lerCarteiras() {
-  return (cacheConfig ?? PADRAO).carteiras;
+  return (cacheConfig ?? PADRAO).carteiras.map(normalizarCarteira);
 }
 
 export function carteiraPorId(id) {
@@ -71,6 +71,58 @@ export async function removerCarteira(id) {
 // ---------------------------------------------------------------------------------------------
 // Funções puras (testadas em carteiras.test.js)
 // ---------------------------------------------------------------------------------------------
+
+// Carteiras antigas tinham um só `tecnico` e `situacao` gravada ("Emitida"/"Em campo"/"Baixada").
+// Na leitura, todas viram o formato novo: equipe + responsável + veículo + emCampo. `tecnico`
+// continua existindo (= responsável) para quem ainda lê esse campo.
+export function normalizarCarteira(c) {
+  const equipe = Array.isArray(c.equipe) && c.equipe.length > 0 ? c.equipe : c.tecnico ? [c.tecnico] : [];
+  const responsavel = c.responsavel ?? c.tecnico ?? equipe[0] ?? null;
+  return {
+    ...c,
+    equipe,
+    responsavel,
+    tecnico: responsavel,
+    veiculo: c.veiculo ?? null,
+    emCampo: typeof c.emCampo === "boolean" ? c.emCampo : c.situacao === "Em campo",
+  };
+}
+
+// Corpo do POST: aceita o formato novo ({ equipe, responsavel }) e o antigo ({ tecnico }).
+export function normalizarEntradaEquipe(dados) {
+  const equipe = Array.isArray(dados?.equipe) ? dados.equipe : dados?.tecnico ? [dados.tecnico] : [];
+  const responsavel = dados?.responsavel ?? dados?.tecnico ?? equipe[0] ?? null;
+  return { ...dados, equipe, responsavel };
+}
+
+// Item "devolvido": a baixa registrou que não foi feito — o chamado fica livre para outra carteira.
+export function ehDevolvido(item) {
+  return item.resultado === "Pendente" || item.resultado === "Não executado";
+}
+
+// Texto que vai para a observação do PCM (com a marcação [CT-xxxx] aplicada por mesclarObservacao).
+export function textoObservacaoItem(equipe, observacao) {
+  const partes = [];
+  if (equipe.length > 1) partes.push(`Equipe: ${equipe.join(", ")}`);
+  const obs = (observacao ?? "").trim();
+  if (obs) partes.push(obs);
+  return partes.join(" · ");
+}
+
+// veiculoId -> [{ id, loja }] das carteiras na data com algum item ativo (não devolvido) cujo
+// chamado ainda está aberto no Desk — ou seja, carteiras ainda não concluídas.
+export function usoDosVeiculos(carteiras, dataVisita, abertos) {
+  const uso = new Map();
+  for (const c of carteiras) {
+    if (!c.veiculo?.id || c.dataVisita !== dataVisita) continue;
+    const ativa = c.itens.some((i) => !ehDevolvido(i) && abertos.has(i.codChamado));
+    if (!ativa) continue;
+    const lista = uso.get(c.veiculo.id) ?? [];
+    lista.push({ id: c.id, loja: c.loja });
+    uso.set(c.veiculo.id, lista);
+  }
+  return uso;
+}
 
 // "CT-<ano>-<0001>" — sequência reinicia a cada ano; usa o maior número já emitido no ano (não
 // a quantidade), pra não repetir número depois que uma carteira "Emitida" é excluída.
@@ -168,14 +220,30 @@ export function contarResultados(itens) {
   return contagem;
 }
 
-// Valida o corpo do POST. `tecnicos` = Map<pessoa, grupo> do PCM. Devolve lista de erros (vazia = ok).
-export function validarNovaCarteira(dados, tecnicos) {
+// Valida o corpo do POST (já passado por normalizarEntradaEquipe). `tecnicos` = Map<pessoa, grupo>
+// do PCM; `veiculos` = frota cadastrada. Devolve lista de erros (vazia = ok).
+export function validarNovaCarteira(dados, tecnicos, veiculos = []) {
   const erros = [];
   if (!dados || typeof dados !== "object") return ["Corpo da requisição inválido"];
 
   if (!dados.loja || !String(dados.loja).trim()) erros.push("Loja é obrigatória");
-  if (!dados.tecnico) erros.push("Técnico é obrigatório");
-  else if (!tecnicos.get(dados.tecnico)) erros.push(`Técnico "${dados.tecnico}" não existe no PCM ou não tem grupo definido`);
+
+  const equipe = Array.isArray(dados.equipe) ? dados.equipe : [];
+  if (equipe.length === 0) erros.push("Escolha ao menos um técnico");
+  const vistosEquipe = new Set();
+  for (const pessoa of equipe) {
+    if (vistosEquipe.has(pessoa)) erros.push(`Técnico ${pessoa} repetido na equipe`);
+    vistosEquipe.add(pessoa);
+    if (!tecnicos.get(pessoa)) erros.push(`Técnico "${pessoa}" não existe no PCM ou não tem grupo definido`);
+  }
+  if (equipe.length > 0 && !equipe.includes(dados.responsavel)) erros.push("O responsável precisa fazer parte da equipe");
+
+  if (dados.veiculoId) {
+    const veiculo = veiculos.find((v) => v.id === dados.veiculoId);
+    if (!veiculo) erros.push(`Veículo ${dados.veiculoId} não encontrado`);
+    else if (!veiculo.ativo) erros.push(`Veículo ${dados.veiculoId} está inativo`);
+  }
+
   if (!dados.dataVisita || !/^\d{4}-\d{2}-\d{2}$/.test(dados.dataVisita)) erros.push("Data da visita inválida");
 
   const itens = Array.isArray(dados.itens) ? dados.itens : [];
@@ -196,17 +264,22 @@ export function validarNovaCarteira(dados, tecnicos) {
   return erros;
 }
 
-// Monta o objeto da carteira (sem I/O). `chamadoPorCodigo` = Map<codChamado, chamado enriquecido>.
-export function montarCarteira(dados, { id, grupo, chamadoPorCodigo, agoraIso = new Date().toISOString() }) {
+// Monta o objeto da carteira (sem I/O). `chamadoPorCodigo` = Map<codChamado, chamado enriquecido>;
+// `veiculo` = registro da frota (guardamos só o snapshot id/placa/modelo).
+export function montarCarteira(dados, { id, grupo, chamadoPorCodigo, veiculo = null, agoraIso = new Date().toISOString() }) {
   return {
     id,
     loja: dados.loja,
     uf: dados.uf ?? null,
-    tecnico: dados.tecnico,
+    equipe: [...dados.equipe],
+    responsavel: dados.responsavel,
+    tecnico: dados.responsavel,
     grupo,
+    veiculo: veiculo ? { id: veiculo.id, placa: veiculo.placa, modelo: veiculo.modelo } : null,
     dataVisita: dados.dataVisita,
     orientacoes: (dados.orientacoes ?? "").trim(),
     situacao: "Emitida",
+    emCampo: false,
     criadaEm: agoraIso,
     baixadaEm: null,
     itens: dados.itens.map((item) => {
@@ -222,6 +295,7 @@ export function montarCarteira(dados, { id, grupo, chamadoPorCodigo, agoraIso = 
         observacao: (item.observacao ?? "").trim(),
         resultado: null,
         motivo: "",
+        devolvidoEm: null,
       };
     }),
   };

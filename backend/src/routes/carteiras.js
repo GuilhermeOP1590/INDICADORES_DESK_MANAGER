@@ -8,6 +8,7 @@ import { isFinalizado, diasEmAberto } from "../services/indicadores.js";
 import { obterHistoricoEmLote } from "../services/historicoChamado.js";
 import { atribuicaoDoChamado, resolverAtribuicaoEfetiva, salvarAtribuicao } from "../services/pcmAtribuicoes.js";
 import { grupoDaPessoa, listarPessoasGrupo } from "../services/pcmPessoas.js";
+import { formatarPlaca, lerVeiculos, veiculoPorId } from "../services/frota.js";
 import {
   aplicarBaixa,
   carteiraPorId,
@@ -19,10 +20,13 @@ import {
   lerCarteiras,
   mesclarObservacao,
   montarCarteira,
+  normalizarEntradaEquipe,
   ordenarItensCarteira,
   proximoNumero,
   removerCarteira,
   substituirCarteira,
+  textoObservacaoItem,
+  usoDosVeiculos,
   validarNovaCarteira,
 } from "../services/carteiras.js";
 
@@ -30,6 +34,12 @@ export const carteirasRouter = Router();
 
 function chamadosAbertos(chamados) {
   return excluirCancelados(chamados).filter((c) => !isFinalizado(c));
+}
+
+// CodChamado de todo chamado ainda aberto no Desk (não finalizado, não cancelado). Chamado que
+// sumiu da base também conta como não aberto.
+function codigosAbertos(chamados) {
+  return new Set(chamadosAbertos(chamados).map((c) => c.CodChamado));
 }
 
 function resumo(carteira) {
@@ -111,6 +121,25 @@ carteirasRouter.get("/carteiras/tecnicos", (req, res) => {
   res.json({ tecnicos });
 });
 
+carteirasRouter.get("/carteiras/veiculos", async (req, res) => {
+  try {
+    const { dataVisita } = req.query;
+    if (dataVisita && !/^\d{4}-\d{2}-\d{2}$/.test(dataVisita)) {
+      res.status(400).json({ erro: "dataVisita inválida (use AAAA-MM-DD)" });
+      return;
+    }
+    const { chamados } = await carregarChamadosEnriquecidos({});
+    const uso = dataVisita ? usoDosVeiculos(lerCarteiras(), dataVisita, codigosAbertos(chamados)) : new Map();
+    const veiculos = [...lerVeiculos()]
+      .sort((a, b) => a.placa.localeCompare(b.placa))
+      .map((v) => ({ ...v, placaFormatada: formatarPlaca(v.placa), uso: uso.get(v.id) ?? [] }));
+    res.json({ dataVisita: dataVisita ?? null, veiculos });
+  } catch (error) {
+    console.error(error);
+    res.status(502).json({ erro: error.message });
+  }
+});
+
 carteirasRouter.get("/carteiras", (req, res) => {
   const { situacao } = req.query;
   let carteiras = lerCarteiras();
@@ -155,9 +184,9 @@ carteirasRouter.get("/carteiras/:id", async (req, res) => {
 
 carteirasRouter.post("/carteiras", async (req, res) => {
   try {
-    const dados = req.body;
+    const dados = normalizarEntradaEquipe(req.body);
     const tecnicos = listarPessoasGrupo();
-    const erros = validarNovaCarteira(dados, tecnicos);
+    const erros = validarNovaCarteira(dados, tecnicos, lerVeiculos());
     if (erros.length > 0) {
       res.status(400).json({ erro: erros.join("; "), erros });
       return;
@@ -179,20 +208,21 @@ carteirasRouter.post("/carteiras", async (req, res) => {
       if (duplicados.length > 0) return { conflito: duplicados };
 
       const id = proximoNumero(lerCarteiras(), new Date().getFullYear());
-      const grupo = tecnicos.get(dados.tecnico);
+      const grupo = tecnicos.get(dados.responsavel);
       const uf = porCodigo.get(dados.itens[0].codChamado)?.uf ?? null;
-      const carteira = montarCarteira({ ...dados, uf }, { id, grupo, chamadoPorCodigo: porCodigo });
+      const veiculo = dados.veiculoId ? veiculoPorId(dados.veiculoId) : null;
+      const carteira = montarCarteira({ ...dados, uf }, { id, grupo, chamadoPorCodigo: porCodigo, veiculo });
 
       // Grava no PCM: técnico/grupo/urgência/prazo da carteira, preservando a observação existente.
       for (const item of carteira.itens) {
         const chamado = porCodigo.get(item.codChamado);
         const efetiva = resolverAtribuicaoEfetiva(chamado, atribuicaoDoChamado(item.codChamado), grupoDaPessoa);
         await salvarAtribuicao(item.codChamado, {
-          pessoa: carteira.tecnico,
+          pessoa: carteira.responsavel,
           grupo,
           urgencia: item.urgencia,
           dataPrevistaSolucao: item.prazo,
-          observacao: mesclarObservacao(efetiva.observacao, id, item.observacao),
+          observacao: mesclarObservacao(efetiva.observacao, id, textoObservacaoItem(carteira.equipe, item.observacao)),
         });
       }
 
@@ -225,7 +255,7 @@ carteirasRouter.put("/carteiras/:id/situacao", async (req, res) => {
       const carteira = carteiraPorId(req.params.id);
       if (!carteira) return { status: 404, erro: `Carteira ${req.params.id} não encontrada` };
       if (carteira.situacao === "Baixada") return { status: 400, erro: "Carteira já baixada" };
-      return { carteira: await substituirCarteira({ ...carteira, situacao }) };
+      return { carteira: await substituirCarteira({ ...carteira, situacao, emCampo: situacao === "Em campo" }) };
     });
 
     if (resultado.erro) {

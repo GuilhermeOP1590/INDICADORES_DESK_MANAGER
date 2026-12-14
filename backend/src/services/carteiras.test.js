@@ -5,10 +5,15 @@ import {
   chamadosEmCarteiraAberta,
   contarResultados,
   detectarDuplicidade,
+  ehDevolvido,
   mesclarObservacao,
   montarCarteira,
+  normalizarCarteira,
+  normalizarEntradaEquipe,
   ordenarItensCarteira,
   proximoNumero,
+  textoObservacaoItem,
+  usoDosVeiculos,
   validarNovaCarteira,
 } from "./carteiras.js";
 
@@ -103,31 +108,146 @@ test("contarResultados", () => {
   assert.deepEqual(c, { total: 4, concluidos: 1, pendentes: 1, naoExecutados: 1, semResultado: 1 });
 });
 
-test("validarNovaCarteira aponta técnico sem grupo, urgência inválida e lista vazia", () => {
+
+test("validarNovaCarteira aponta equipe vazia, data inválida e lista vazia", () => {
   const tecnicos = new Map([["Ana", "Elétrica"]]);
   assert.deepEqual(
-    validarNovaCarteira({ loja: "Loja 1", tecnico: "Ana", dataVisita: "2026-12-15", itens: [{ codChamado: "A", urgencia: "Alta" }] }, tecnicos),
+    validarNovaCarteira(
+      { loja: "Loja 1", equipe: ["Ana"], responsavel: "Ana", dataVisita: "2026-12-15", itens: [{ codChamado: "A", urgencia: "Alta" }] },
+      tecnicos
+    ),
     []
   );
-  const erros = validarNovaCarteira({ loja: "", tecnico: "Zé", dataVisita: "15/12", itens: [] }, tecnicos);
-  assert.equal(erros.length, 4);
+  const erros = validarNovaCarteira({ loja: "", equipe: [], responsavel: null, dataVisita: "15/12", itens: [] }, tecnicos);
+  assert.deepEqual(erros, [
+    "Loja é obrigatória",
+    "Escolha ao menos um técnico",
+    "Data da visita inválida",
+    "Selecione ao menos uma atividade",
+  ]);
   const errosItem = validarNovaCarteira(
-    { loja: "L", tecnico: "Ana", dataVisita: "2026-12-15", itens: [{ codChamado: "A", urgencia: "Urgente" }] },
+    { loja: "L", equipe: ["Ana"], responsavel: "Ana", dataVisita: "2026-12-15", itens: [{ codChamado: "A", urgencia: "Urgente" }] },
     tecnicos
   );
   assert.match(errosItem[0], /Urgência inválida/);
 });
 
-test("montarCarteira usa a data da visita como prazo padrão e copia dados do chamado", () => {
+test("validarNovaCarteira valida membros, duplicidade e responsável da equipe", () => {
+  const tecnicos = new Map([["Ana", "Elétrica"], ["João", "Civil"]]);
+  const base = { loja: "L", dataVisita: "2026-12-15", itens: [{ codChamado: "A", urgencia: "Alta" }] };
+  assert.deepEqual(validarNovaCarteira({ ...base, equipe: ["Ana", "João"], responsavel: "João" }, tecnicos), []);
+  assert.deepEqual(validarNovaCarteira({ ...base, equipe: ["Ana", "Zé"], responsavel: "Ana" }, tecnicos), [
+    'Técnico "Zé" não existe no PCM ou não tem grupo definido',
+  ]);
+  assert.deepEqual(validarNovaCarteira({ ...base, equipe: ["Ana", "Ana"], responsavel: "Ana" }, tecnicos), [
+    "Técnico Ana repetido na equipe",
+  ]);
+  assert.deepEqual(validarNovaCarteira({ ...base, equipe: ["Ana"], responsavel: "João" }, tecnicos), [
+    "O responsável precisa fazer parte da equipe",
+  ]);
+});
+
+test("validarNovaCarteira valida o veículo (existe e ativo); sem veículo é permitido", () => {
+  const tecnicos = new Map([["Ana", "Elétrica"]]);
+  const veiculos = [{ id: "VEI-1", ativo: true }, { id: "VEI-2", ativo: false }];
+  const base = { loja: "L", equipe: ["Ana"], responsavel: "Ana", dataVisita: "2026-12-15", itens: [{ codChamado: "A", urgencia: "Alta" }] };
+  assert.deepEqual(validarNovaCarteira({ ...base, veiculoId: "VEI-1" }, tecnicos, veiculos), []);
+  assert.deepEqual(validarNovaCarteira({ ...base, veiculoId: null }, tecnicos, veiculos), []);
+  assert.deepEqual(validarNovaCarteira({ ...base, veiculoId: "VEI-2" }, tecnicos, veiculos), ["Veículo VEI-2 está inativo"]);
+  assert.deepEqual(validarNovaCarteira({ ...base, veiculoId: "VEI-9" }, tecnicos, veiculos), ["Veículo VEI-9 não encontrado"]);
+});
+
+test("normalizarEntradaEquipe aceita o formato antigo (tecnico) e o novo (equipe/responsavel)", () => {
+  assert.deepEqual(normalizarEntradaEquipe({ loja: "L", tecnico: "Ana" }), { loja: "L", tecnico: "Ana", equipe: ["Ana"], responsavel: "Ana" });
+  assert.deepEqual(normalizarEntradaEquipe({ equipe: ["Ana", "João"], responsavel: "João" }), { equipe: ["Ana", "João"], responsavel: "João" });
+  assert.deepEqual(normalizarEntradaEquipe({ equipe: ["Ana"] }), { equipe: ["Ana"], responsavel: "Ana" });
+  assert.deepEqual(normalizarEntradaEquipe({}), { equipe: [], responsavel: null });
+});
+
+test("montarCarteira usa a data da visita como prazo padrão, grava equipe, responsável e snapshot do veículo", () => {
   const chamadoPorCodigo = new Map([["A", { Chave: 10, Assunto: "Ar-condicionado", especialidade: "Refrigeração", NomeStatus: "Peça Enviada para Loja" }]]);
   const carteira = montarCarteira(
-    { loja: "Loja 1", tecnico: "Ana", dataVisita: "2026-12-15", orientacoes: " chegar cedo ", itens: [{ codChamado: "A", urgencia: "Alta" }] },
-    { id: "CT-2026-0001", grupo: "Elétrica", chamadoPorCodigo, agoraIso: "2026-12-14T00:00:00.000Z" }
+    {
+      loja: "Loja 1",
+      equipe: ["Ana", "João"],
+      responsavel: "Ana",
+      dataVisita: "2026-12-15",
+      orientacoes: " chegar cedo ",
+      itens: [{ codChamado: "A", urgencia: "Alta" }],
+    },
+    {
+      id: "CT-2026-0001",
+      grupo: "Elétrica",
+      chamadoPorCodigo,
+      veiculo: { id: "VEI-1", placa: "ABC1234", modelo: "Strada", area: "Ambas", ativo: true },
+      agoraIso: "2026-12-14T00:00:00.000Z",
+    }
   );
   assert.equal(carteira.situacao, "Emitida");
+  assert.equal(carteira.emCampo, false);
+  assert.deepEqual(carteira.equipe, ["Ana", "João"]);
+  assert.equal(carteira.responsavel, "Ana");
+  assert.equal(carteira.tecnico, "Ana");
+  assert.deepEqual(carteira.veiculo, { id: "VEI-1", placa: "ABC1234", modelo: "Strada" });
   assert.equal(carteira.orientacoes, "chegar cedo");
   assert.equal(carteira.itens[0].prazo, "2026-12-15");
   assert.equal(carteira.itens[0].statusNaEmissao, "Peça Enviada para Loja");
   assert.equal(carteira.itens[0].chave, 10);
   assert.equal(carteira.itens[0].resultado, null);
+  assert.equal(carteira.itens[0].devolvidoEm, null);
+});
+
+test("montarCarteira sem veículo grava null", () => {
+  const carteira = montarCarteira(
+    { loja: "L", equipe: ["Ana"], responsavel: "Ana", dataVisita: "2026-12-15", itens: [] },
+    { id: "CT-2026-0002", grupo: "Elétrica", chamadoPorCodigo: new Map() }
+  );
+  assert.equal(carteira.veiculo, null);
+});
+
+test("normalizarCarteira converte o formato antigo e preserva o novo", () => {
+  const antiga = normalizarCarteira({ id: "CT-1", tecnico: "Ana", situacao: "Em campo", itens: [] });
+  assert.deepEqual(antiga.equipe, ["Ana"]);
+  assert.equal(antiga.responsavel, "Ana");
+  assert.equal(antiga.tecnico, "Ana");
+  assert.equal(antiga.veiculo, null);
+  assert.equal(antiga.emCampo, true);
+
+  const emitida = normalizarCarteira({ id: "CT-2", tecnico: "Bia", situacao: "Emitida", itens: [] });
+  assert.equal(emitida.emCampo, false);
+
+  const nova = normalizarCarteira({ id: "CT-3", equipe: ["Ana", "João"], responsavel: "João", veiculo: { id: "VEI-1" }, emCampo: false, itens: [] });
+  assert.equal(nova.tecnico, "João");
+  assert.deepEqual(nova.veiculo, { id: "VEI-1" });
+  assert.equal(nova.emCampo, false);
+});
+
+test("ehDevolvido: Pendente e Não executado", () => {
+  assert.equal(ehDevolvido({ resultado: "Pendente" }), true);
+  assert.equal(ehDevolvido({ resultado: "Não executado" }), true);
+  assert.equal(ehDevolvido({ resultado: "Concluído" }), false);
+  assert.equal(ehDevolvido({ resultado: null }), false);
+});
+
+test("textoObservacaoItem cita a equipe só quando há 2+ técnicos", () => {
+  assert.equal(textoObservacaoItem(["Ana"], "levar escada"), "levar escada");
+  assert.equal(textoObservacaoItem(["Ana", "João"], ""), "Equipe: Ana, João");
+  assert.equal(textoObservacaoItem(["Ana", "João"], " levar escada "), "Equipe: Ana, João · levar escada");
+  assert.equal(textoObservacaoItem(["Ana"], undefined), "");
+});
+
+test("usoDosVeiculos: mesma data, só carteiras com item ativo ainda aberto no Desk", () => {
+  const abertos = new Set(["A", "B", "D"]);
+  const carteiras = [
+    { id: "CT-1", loja: "Loja 1", dataVisita: "2026-12-15", veiculo: { id: "VEI-1" }, itens: [item("A")] },
+    { id: "CT-2", loja: "Loja 2", dataVisita: "2026-12-15", veiculo: { id: "VEI-1" }, itens: [item("B")] },
+    { id: "CT-3", loja: "Loja 3", dataVisita: "2026-12-16", veiculo: { id: "VEI-1" }, itens: [item("D")] },
+    { id: "CT-4", loja: "Loja 4", dataVisita: "2026-12-15", veiculo: { id: "VEI-2" }, itens: [item("C")] },
+    { id: "CT-5", loja: "Loja 5", dataVisita: "2026-12-15", veiculo: { id: "VEI-3" }, itens: [item("D", { resultado: "Pendente" })] },
+    { id: "CT-6", loja: "Loja 6", dataVisita: "2026-12-15", veiculo: null, itens: [item("A")] },
+  ];
+  const uso = usoDosVeiculos(carteiras, "2026-12-15", abertos);
+  assert.deepEqual(uso.get("VEI-1"), [{ id: "CT-1", loja: "Loja 1" }, { id: "CT-2", loja: "Loja 2" }]);
+  assert.equal(uso.has("VEI-2"), false, "CT-4 já concluída (C não está aberto)");
+  assert.equal(uso.has("VEI-3"), false, "CT-5 só tem item devolvido");
 });
