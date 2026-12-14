@@ -262,7 +262,7 @@ carteirasRouter.post("/carteiras", async (req, res) => {
 
     if (resultado.conflito) {
       const lista = resultado.conflito.map((d) => `${d.codChamado} (${d.id} · ${d.tecnico})`).join(", ");
-      res.status(409).json({ erro: `Já estão em outra carteira não baixada: ${lista}`, duplicados: resultado.conflito });
+      res.status(409).json({ erro: `Já estão em outra carteira em aberto: ${lista}`, duplicados: resultado.conflito });
       return;
     }
 

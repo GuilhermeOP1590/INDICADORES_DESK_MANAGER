@@ -51,9 +51,10 @@ export function BaixaModal({ carteira, onFechar, onSalvo }) {
   const respondidos = Object.values(respostas).filter((r) => r.resultado).length;
 
   return (
-    <Modal title={`Baixa da carteira ${carteira.id} — ${carteira.loja} · ${carteira.tecnico}`} onClose={onFechar}>
+    <Modal title={`Baixa da carteira ${carteira.id} — ${carteira.loja} · ${carteira.responsavel ?? carteira.tecnico}`} onClose={onFechar}>
       <p className="meta">
-        {respondidos} de {carteira.itens.length} itens com resultado. A carteira fica "Baixada" quando todos tiverem resultado.
+        {respondidos} de {carteira.itens.length} itens com resultado. A carteira conclui sozinha quando os chamados forem resolvidos no
+        Desk. Itens marcados Pendente ou Não executado são <strong>devolvidos</strong>: saem da carteira e podem entrar numa nova.
       </p>
       <table className="carteira-tabela-baixa">
         <thead>
@@ -71,6 +72,11 @@ export function BaixaModal({ carteira, onFechar, onSalvo }) {
               <tr key={item.codChamado}>
                 <td>
                   <strong>{item.codChamado}</strong> · {item.assunto}
+                  {item.resolvido && <span className="carteira-selo carteira-selo-baixada carteira-selo-inline">resolvido no Desk</span>}
+                  {!item.resolvido && item.devolvido && <span className="carteira-selo carteira-selo-campo carteira-selo-inline">devolvido</span>}
+                  {!item.resolvido && item.resultado === "Concluído" && (
+                    <span className="carteira-selo carteira-selo-emitida carteira-selo-inline">aguardando fechamento no Desk</span>
+                  )}
                 </td>
                 <td>{item.urgencia}</td>
                 <td>
