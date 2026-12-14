@@ -960,6 +960,10 @@ tbody tr { content-visibility: auto; contain-intrinsic-size: auto 36px; }
   .carteira-layout { grid-template-columns: 1fr; }
 }
 
+.carteira-filtro-periodo { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+.carteira-filtro-periodo input[type="date"] { padding: 4px 6px; }
+.carteira-contagem-filtro { margin: 0 0 6px; font-size: 12px; color: var(--text-secondary); }
+
 /* Calendário semanal da programação (montagem da carteira) */
 .semana-prog { border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); padding: 10px 12px; margin-bottom: 14px; }
 .semana-prog-topo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }

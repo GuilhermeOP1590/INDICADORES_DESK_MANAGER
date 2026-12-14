@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chamadoCombinaBusca, normalizarTexto } from "./carteiraBusca.js";
+import { chamadoCombinaBusca, chamadoNoPeriodo, urgenciaCombina, normalizarTexto } from "./carteiraBusca.js";
 
 const chamado = {
   codChamado: "1126-001490",
@@ -36,4 +36,29 @@ test("várias palavras: todas precisam aparecer (em qualquer campo)", () => {
 test("campos ausentes não quebram", () => {
   assert.equal(chamadoCombinaBusca({ codChamado: "X1" }, "x1"), true);
   assert.equal(chamadoCombinaBusca({ codChamado: "X1" }, "outro"), false);
+});
+
+test("chamadoNoPeriodo filtra pela data de abertura, com de/até opcionais e inclusivos", () => {
+  const c = { dataCriacao: "2026-10-15" };
+  assert.equal(chamadoNoPeriodo(c, "", ""), true);
+  assert.equal(chamadoNoPeriodo(c, "2026-10-15", "2026-10-15"), true);
+  assert.equal(chamadoNoPeriodo(c, "2026-10-16", ""), false);
+  assert.equal(chamadoNoPeriodo(c, "", "2026-10-14"), false);
+  assert.equal(chamadoNoPeriodo({ dataCriacao: "2026-10-15T08:30:00" }, "2026-10-01", "2026-10-31"), true);
+  // sem data de abertura: só aparece quando não há período
+  assert.equal(chamadoNoPeriodo({ dataCriacao: null }, "2026-10-01", ""), false);
+  assert.equal(chamadoNoPeriodo({ dataCriacao: null }, "", ""), true);
+});
+
+test("urgenciaCombina: todas, sem urgência ou uma urgência específica", () => {
+  assert.equal(urgenciaCombina("Alta", ""), true);
+  assert.equal(urgenciaCombina("", "sem"), true);
+  assert.equal(urgenciaCombina(null, "sem"), true);
+  assert.equal(urgenciaCombina("Média", "sem"), false);
+  assert.equal(urgenciaCombina("Crítica", "Crítica"), true);
+  assert.equal(urgenciaCombina("Alta", "Crítica"), false);
+  // "Críticas e Altas" juntas
+  assert.equal(urgenciaCombina("Crítica", "urgentes"), true);
+  assert.equal(urgenciaCombina("Alta", "urgentes"), true);
+  assert.equal(urgenciaCombina("Média", "urgentes"), false);
 });

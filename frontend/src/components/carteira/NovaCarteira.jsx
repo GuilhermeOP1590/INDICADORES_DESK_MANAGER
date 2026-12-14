@@ -16,7 +16,7 @@ import { SemanaProgramacao } from "./SemanaProgramacao.jsx";
 import { SortableTh } from "../SortableTh.jsx";
 import { useSort } from "../../lib/useSort.js";
 import { formatBR, formatISO } from "../../lib/datas.js";
-import { chamadoCombinaBusca } from "../../lib/carteiraBusca.js";
+import { chamadoCombinaBusca, chamadoNoPeriodo, urgenciaCombina } from "../../lib/carteiraBusca.js";
 import { STATUS_PECA_NA_LOJA, URGENCIAS } from "./constantes.js";
 
 // Mesma ordem da folha gerada pelo backend (GET /carteiras/:id) — usada só na pré-visualização,
@@ -45,6 +45,9 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
   const [filtroArea, setFiltroArea] = useState("");
   const [filtroStatus, setFiltroStatus] = useState("");
   const [busca, setBusca] = useState("");
+  const [filtroUrgencia, setFiltroUrgencia] = useState("");
+  const [abertoDe, setAbertoDe] = useState("");
+  const [abertoAte, setAbertoAte] = useState("");
   const [expandidos, setExpandidos] = useState(() => new Set());
   const [selecionados, setSelecionados] = useState(() => new Set());
   const [edicoes, setEdicoes] = useState({}); // codChamado -> { urgencia?, prazo? }
@@ -110,6 +113,9 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
     setFiltroArea("");
     setFiltroStatus("");
     setBusca("");
+    setFiltroUrgencia("");
+    setAbertoDe("");
+    setAbertoAte("");
     setExpandidos(new Set());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loja]);
@@ -141,9 +147,11 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
         (c) =>
           (!filtroArea || c.especialidade === filtroArea) &&
           (!filtroStatus || c.status === filtroStatus) &&
+          urgenciaCombina(edicoes[c.codChamado]?.urgencia ?? c.urgencia, filtroUrgencia) &&
+          chamadoNoPeriodo(c, abertoDe, abertoAte) &&
           chamadoCombinaBusca(c, busca)
       ),
-    [chamados.lista, filtroArea, filtroStatus, busca]
+    [chamados.lista, filtroArea, filtroStatus, filtroUrgencia, abertoDe, abertoAte, edicoes, busca]
   );
 
   const { sorted, sortKey, sortDir, toggleSort } = useSort(filtrados, "diasEmAberto", "desc");
@@ -337,6 +345,38 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
               </option>
             ))}
           </select>
+          <select value={filtroUrgencia} onChange={(e) => setFiltroUrgencia(e.target.value)} disabled={!loja} title="Prioridade (urgência)">
+            <option value="">Todas as prioridades</option>
+            <option value="urgentes">Críticas e Altas</option>
+            {URGENCIAS.map((u) => (
+              <option key={u} value={u}>
+                {u}
+              </option>
+            ))}
+            <option value="sem">Sem urgência definida</option>
+          </select>
+          <label className="carteira-filtro-periodo" title="Data de abertura do chamado">
+            Aberto de
+            <input type="date" value={abertoDe} max={abertoAte || undefined} onChange={(e) => setAbertoDe(e.target.value)} disabled={!loja} />
+            até
+            <input type="date" value={abertoAte} min={abertoDe || undefined} onChange={(e) => setAbertoAte(e.target.value)} disabled={!loja} />
+          </label>
+          {(filtroArea || filtroStatus || filtroUrgencia || abertoDe || abertoAte || busca) && (
+            <button
+              type="button"
+              className="refresh-btn"
+              onClick={() => {
+                setFiltroArea("");
+                setFiltroStatus("");
+                setFiltroUrgencia("");
+                setAbertoDe("");
+                setAbertoAte("");
+                setBusca("");
+              }}
+            >
+              Limpar filtros
+            </button>
+          )}
           <input
             type="search"
             className="search-input"
@@ -365,6 +405,10 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
 
         {loja && chamados.status === "ready" && (
           <div className="panel full-width">
+            <p className="carteira-contagem-filtro">
+              Mostrando <strong>{filtrados.length}</strong> de {chamados.lista.length} chamado(s) abertos
+              {filtrados.length < chamados.lista.length ? " (filtrados)" : ""}
+            </p>
             <table className="carteira-tabela-selecao">
               <thead>
                 <tr>
