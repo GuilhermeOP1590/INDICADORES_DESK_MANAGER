@@ -19,6 +19,7 @@ import {
   detectarDuplicidade,
   ehDevolvido,
   inserirCarteira,
+  itensDeOutraLoja,
   itensReativadosEmConflito,
   itensRecemDevolvidos,
   lerCarteiras,
@@ -228,6 +229,11 @@ carteirasRouter.post("/carteiras", async (req, res) => {
     const naoEncontrados = dados.itens.filter((i) => !porCodigo.has(i.codChamado)).map((i) => i.codChamado);
     if (naoEncontrados.length > 0) {
       res.status(400).json({ erro: `Chamado(s) não encontrado(s): ${naoEncontrados.join(", ")}` });
+      return;
+    }
+    const deOutraLoja = itensDeOutraLoja(dados.itens, porCodigo, dados.loja);
+    if (deOutraLoja.length > 0) {
+      res.status(400).json({ erro: `Chamado(s) de outra loja (não são de ${dados.loja}): ${deOutraLoja.join(", ")}` });
       return;
     }
 

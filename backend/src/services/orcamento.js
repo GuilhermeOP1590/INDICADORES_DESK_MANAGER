@@ -1,4 +1,4 @@
-import { grupoDoEquipamento, lerConfiguracaoEquipamentos } from "./configuracaoEquipamentos.js";
+import { grupoDoEquipamento, lerConfiguracaoEquipamentos, normalizarEquipamento } from "./configuracaoEquipamentos.js";
 
 // O valor (_8575) é lançado na interação em que o técnico PEDE aprovação — continua lá mesmo
 // se o aprovador rejeitar o pedido depois. Sem essa checagem, um orçamento reprovado (negado,
@@ -102,8 +102,16 @@ export function buildResumoRapidoOrcamento(chamados) {
   return { totalChamados: chamados.length, aguardandoTotal };
 }
 
-function chaveCategoria(chamado, equipConfig) {
+export const SEM_EQUIPAMENTO = "Sem equipamento";
+
+// Manutenção sem equipamento (Compras/Estoque, Projetos, Auditoria, rotinas, Outros...) não
+// tem grupo — vira uma categoria própria pelo tipo, em vez de categoria null.
+export function chaveCategoria(chamado, equipConfig) {
   if (chamado.especialidade === "Engenharia") return chamado.tipoAtividade || "Não classificado";
+  if (!chamado.equipamento) {
+    if (chamado.tipo === "Outros/Não classificado") return chamado.tipo;
+    return chamado.tipo ? `${SEM_EQUIPAMENTO} — ${chamado.tipo}` : SEM_EQUIPAMENTO;
+  }
   return grupoDoEquipamento(chamado.equipamento, equipConfig);
 }
 
@@ -168,10 +176,15 @@ export function buildPorLojaOrcamento(chamados, historicoMap, equipConfig = lerC
       acumularBucket(noCat, bucket, c, historicoMap);
 
       if (especialidade === "Manutenção") {
-        const equipamento = c.equipamento || "Não informado";
+        // 3º nível agrupado pelo nome normalizado ("Empilhadeira" e "EMPILHADEIRA" = 1 linha;
+        // rótulo = 1ª grafia vista). Sem equipamento: 1 linha marcada, que no front abre a lista
+        // por tipo + semEquipamento (não existe filtro por equipamento "vazio").
+        const chaveEquip = c.equipamento ? normalizarEquipamento(c.equipamento) : "__sem_equipamento__";
         noCat.porEquipamento = noCat.porEquipamento ?? new Map();
-        const noEquip = noCat.porEquipamento.get(equipamento) ?? novoNo({ equipamento });
-        noCat.porEquipamento.set(equipamento, noEquip);
+        const noEquip =
+          noCat.porEquipamento.get(chaveEquip) ??
+          novoNo(c.equipamento ? { equipamento: c.equipamento } : { equipamento: SEM_EQUIPAMENTO, semEquipamento: true, tipo: c.tipo ?? null });
+        noCat.porEquipamento.set(chaveEquip, noEquip);
         acumularBucket(noEquip, bucket, c, historicoMap);
       }
     }

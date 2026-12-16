@@ -341,3 +341,14 @@ test("buildAguardandoPeca calcula diasNoStatus pelo histórico e conta peça na 
   assert.equal(lojaA.pecaNaLojaAtrasada, 1);
   assert.equal(lojaB.pecaNaLojaAtrasada, 2);
 });
+
+test("agruparEquipamentos junta itens com a mesma chave normalizada (rótulo = primeiro visto)", () => {
+  const chamados = [
+    { equipamento: "Camara de Resfriado" },
+    { equipamento: "camara  de resfriado " },
+    { equipamento: "CAMARA DE RESFRIADO" },
+  ];
+  assert.deepEqual(agruparEquipamentos(chamados, CONFIG_TESTE), [
+    { label: "Refrigeração", total: 3, itens: [{ label: "Camara de Resfriado", total: 3 }] },
+  ]);
+});

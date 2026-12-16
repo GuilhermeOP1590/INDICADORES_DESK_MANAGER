@@ -5,6 +5,15 @@ function normalizarChave(texto) {
   return texto.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+// Grupo exibido: a atribuição exata (inclusive a que acabou de ser feita na tela) manda; sem ela,
+// o grupo que o backend infere (prefixo do nome, nome do grupo...) — marcado como "inferido".
+function grupoEfetivo(e, config) {
+  const exato = config?.atribuicoes[normalizarChave(e.label)];
+  if (exato) return { grupo: exato, inferido: false };
+  const grupo = e.grupo ?? "Não classificado";
+  return { grupo, inferido: grupo !== "Não classificado" };
+}
+
 export default function ConfiguracaoEquipamentos() {
   const [state, setState] = useState({ status: "loading", config: null, equipamentosDisponiveis: [], error: null });
   const [busca, setBusca] = useState("");
@@ -26,8 +35,7 @@ export default function ConfiguracaoEquipamentos() {
     return state.equipamentosDisponiveis.filter((e) => {
       if (termo && !e.label.toLowerCase().includes(termo)) return false;
       if (filtroGrupo) {
-        const grupoAtual = state.config?.atribuicoes[normalizarChave(e.label)] ?? "Não classificado";
-        if (grupoAtual !== filtroGrupo) return false;
+        if (grupoEfetivo(e, state.config).grupo !== filtroGrupo) return false;
       }
       return true;
     });
@@ -37,7 +45,7 @@ export default function ConfiguracaoEquipamentos() {
     if (!state.config) return [];
     const contagem = new Map();
     for (const e of state.equipamentosDisponiveis) {
-      const grupo = state.config.atribuicoes[normalizarChave(e.label)] ?? "Não classificado";
+      const { grupo } = grupoEfetivo(e, state.config);
       contagem.set(grupo, (contagem.get(grupo) || 0) + e.total);
     }
     return [...contagem.entries()].map(([label, total]) => ({ label, total })).sort((a, b) => b.total - a.total);
@@ -173,13 +181,19 @@ export default function ConfiguracaoEquipamentos() {
         <div className="equip-list">
           {equipamentosFiltrados.length === 0 && <p className="subtitle">Nenhum equipamento corresponde a esse filtro.</p>}
           {equipamentosFiltrados.map((e) => {
-            const grupoAtual = state.config.atribuicoes[normalizarChave(e.label)] ?? "Não classificado";
+            const { grupo: grupoAtual, inferido } = grupoEfetivo(e, state.config);
             return (
               <label key={e.label} className="equip-row">
                 <input type="checkbox" checked={selecionados.has(e.label)} onChange={() => toggleSelecionado(e.label)} />
                 <span>{e.label}</span>
                 <span className="meta">{e.total} chamados</span>
-                <span className={`equip-grupo-badge ${grupoAtual === "Não classificado" ? "sem-grupo" : ""}`}>{grupoAtual}</span>
+                <span
+                  className={`equip-grupo-badge ${grupoAtual === "Não classificado" ? "sem-grupo" : ""}`}
+                  title={inferido ? "Grupo inferido pelo nome (sem atribuição exata) — atribua para fixar" : undefined}
+                >
+                  {grupoAtual}
+                  {inferido && <span className="selo-inferido">inferido</span>}
+                </span>
               </label>
             );
           })}

@@ -94,6 +94,7 @@ export function RankedClientePanel({
           )}
           <DrillDownContent
             topo={drill.topo}
+            onAtualizarTopo={drill.atualizarTopo}
             onAbrirChamado={drill.abrirChamado}
             onAbrirLista={(filtros, titulo) => drill.abrirListaEmpilhada(filtros, titulo, fetcher)}
           />

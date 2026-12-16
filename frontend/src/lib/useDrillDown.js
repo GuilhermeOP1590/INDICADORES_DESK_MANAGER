@@ -68,8 +68,22 @@ export function useDrillDown() {
     setPilha((p) => [...(p ?? []), { tipo: "resumoEquipamentoOrcamento", porEquipamento, titulo, filtroBase }]);
   }
 
+  // Passo "por loja" de um equipamento (entre o sub-ranking e a lista): indicadores + tabela de
+  // lojas à esquerda e a lista da loja escolhida à direita, com UMA requisição (ver
+  // EquipamentoPorCliente). Loja escolhida e dados ficam no próprio item (atualizarTopo).
+  function abrirPorCliente(filtros, titulo, fetcher) {
+    setPilha((p) => [...(p ?? []), { tipo: "porCliente", filtros, titulo, fetcher }]);
+  }
+
   function abrirChamado(chamado) {
     setPilha((p) => [...(p ?? []), { tipo: "detalhe", chamado, titulo: chamado.codChamado }]);
+  }
+
+  // Mescla `patch` no item do topo da pilha — usado pela lista de chamados para guardar o próprio
+  // estado (filtros, agrupamento, ordenação) e os dados já carregados antes de abrir um chamado,
+  // para que "← Voltar" reabra a lista como estava, sem refazer a requisição.
+  function atualizarTopo(patch) {
+    setPilha((p) => (p && p.length > 0 ? [...p.slice(0, -1), { ...p[p.length - 1], ...patch }] : p));
   }
 
   function voltar() {
@@ -81,10 +95,13 @@ export function useDrillDown() {
   }
 
   const topo = pilha && pilha.length > 0 ? pilha[pilha.length - 1] : null;
+  // Trilha dos níveis abertos ("Refrigeração › Casa de máquinas › 12345") para o título do modal.
+  const trilha = pilha && pilha.length > 0 ? pilha.map((p) => p.titulo).filter(Boolean).join(" › ") : null;
 
   return {
     pilha,
     topo,
+    trilha,
     abrir,
     abrirLista,
     abrirResumoCliente,
@@ -96,7 +113,9 @@ export function useDrillDown() {
     abrirResumoLojaOrcamento,
     abrirResumoCategoriaOrcamento,
     abrirResumoEquipamentoOrcamento,
+    abrirPorCliente,
     abrirChamado,
+    atualizarTopo,
     voltar,
     fechar,
   };

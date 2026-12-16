@@ -19,6 +19,25 @@ export function filtrarPorUf(chamados, uf) {
   return chamados.filter((chamado) => chamado.uf === uf);
 }
 
+// Filtro global de cliente (loja) das páginas Manutenção/Engenharia/Equipamentos.
+export function filtrarPorCliente(chamados, cliente) {
+  if (!cliente) return chamados;
+  return chamados.filter((chamado) => chamado.cliente === cliente);
+}
+
+// Lista de clientes (lojas) com a UF de cada um, para o seletor global: [{ cliente, uf }] por
+// nome. A UF é a primeira não vazia encontrada nos chamados daquele cliente.
+export function listarClientes(chamados) {
+  const porCliente = new Map();
+  for (const chamado of chamados) {
+    if (!chamado.cliente) continue;
+    const atual = porCliente.get(chamado.cliente);
+    if (!atual) porCliente.set(chamado.cliente, { cliente: chamado.cliente, uf: chamado.uf ?? null });
+    else if (!atual.uf && chamado.uf) atual.uf = chamado.uf;
+  }
+  return [...porCliente.values()].sort((a, b) => a.cliente.localeCompare(b.cliente, "pt-BR"));
+}
+
 export function buscarPorTexto(chamados, q) {
   if (!q) return chamados;
 
@@ -53,4 +72,12 @@ export function filtrarPorDataHistorico(chamados, historicoMap, campo, { dataIni
     if (dataFim && data > dataFim) return false;
     return true;
   });
+}
+
+// Recorte pela taxonomia (tipo de Manutenção / tipoAtividade de Engenharia) — mesmo critério de
+// /chamados, usado onde um resumo precisa bater com a lista aberta a partir dele.
+export function filtrarPorTaxonomia(chamados, { tipo, tipoAtividade } = {}) {
+  return chamados.filter(
+    (c) => (!tipo || c.tipo === tipo) && (!tipoAtividade || c.tipoAtividade === tipoAtividade)
+  );
 }

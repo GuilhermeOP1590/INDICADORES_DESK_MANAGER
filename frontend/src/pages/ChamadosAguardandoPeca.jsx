@@ -8,6 +8,7 @@ import { useDrillDown } from "../lib/useDrillDown.js";
 import { SortableTh } from "../components/SortableTh.jsx";
 import { useSort } from "../lib/useSort.js";
 import { exportarLinhas } from "../lib/exportExcel.js";
+import { assuntoSemPrefixo } from "../lib/assunto.js";
 
 const STATUS_ESTOQUE = "Aguardando Peça do Estoque";
 const STATUS_ENVIADA = "Peça Enviada para Loja";
@@ -187,7 +188,7 @@ export default function ChamadosAguardandoPeca() {
               onClose={drill.fechar}
               onBack={drill.pilha.length > 1 ? drill.voltar : undefined}
             >
-              <DrillDownContent topo={drill.topo} onAbrirChamado={drill.abrirChamado} onAbrirLista={drill.abrirListaEmpilhada} />
+              <DrillDownContent topo={drill.topo} onAtualizarTopo={drill.atualizarTopo} onAbrirChamado={drill.abrirChamado} onAbrirLista={drill.abrirListaEmpilhada} />
             </Modal>
           )}
 
@@ -410,7 +411,7 @@ export default function ChamadosAguardandoPeca() {
                           onClick={() => drill.abrirChamado({ chave: c.chave, codChamado: c.codChamado })}
                         >
                           <td>{c.codChamado}</td>
-                          <td>{c.assunto}</td>
+                          <td title={c.assunto}>{assuntoSemPrefixo(c.assunto)}</td>
                           <td>{c.cliente ?? "—"}</td>
                           <td>{c.especialidade ?? "—"}</td>
                           <td>

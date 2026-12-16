@@ -53,6 +53,10 @@ const PADRAO = {
     "porta de congelados - não fecha": "Refrigeração",
     "porta de congelados - guia danificada": "Refrigeração",
     "porta de congelados - vedação ruim": "Refrigeração",
+    // Acrescentados na revisão de 2026-12 (mesmo grupo das variantes "porta de ... - ..." acima).
+    "portas de congelados": "Refrigeração",
+    "portas de resfriado": "Refrigeração",
+    "rack de refrigeração": "Refrigeração",
     // Energia
     "funcionamento gerador": "Energia",
     "tensão de bateria gerador": "Energia",
@@ -84,10 +88,13 @@ const PADRAO = {
     "ar condicionado sala do ti": "Climatização",
     "ar condicionado rh e sesmt": "Climatização",
     "ar condicionado guarita dos seguranças (externo)": "Climatização",
+    "ar condicionado salas": "Climatização",
+    "ar condicionado - pmoc": "Climatização",
     // Portas
     "portas rm": "Portas",
     "portões de entrada - quebrado": "Portas",
     "portões de entrada - não funciona": "Portas",
+    "portas de vidro das lojas": "Portas",
     // Limpeza e Operação
     "funcionamento lavadora de piso": "Limpeza e Operação",
     "lavadora de piso": "Limpeza e Operação",
@@ -139,7 +146,61 @@ export function normalizarEquipamento(texto) {
   return texto.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+function prefixoAntesDoHifen(texto) {
+  return texto.split(" - ")[0].trim();
+}
+
+const PREFIXO_FUNCIONAMENTO = /^funcionamento (de |do |da |dos |das )?/;
+
+// Índices derivados da config (calculados uma vez por objeto de config):
+// - grupoPorNome: nome do grupo normalizado -> grupo (ex.: item literalmente "Refrigeração");
+// - grupoPorPrefixo: prefixo (antes do 1º " - ") das chaves atribuídas -> grupo, só quando
+//   todas as chaves com aquele prefixo estão no MESMO grupo (ex.: "porta de resfriado - ...").
+const indicesPorConfig = new WeakMap();
+function indicesDaConfig(config) {
+  let indices = indicesPorConfig.get(config);
+  if (indices) return indices;
+  const grupoPorNome = new Map((config.grupos ?? []).map((g) => [normalizarEquipamento(g), g]));
+  const gruposPorPrefixo = new Map();
+  for (const [chave, grupo] of Object.entries(config.atribuicoes ?? {})) {
+    const prefixo = prefixoAntesDoHifen(chave);
+    if (!gruposPorPrefixo.has(prefixo)) gruposPorPrefixo.set(prefixo, new Set());
+    gruposPorPrefixo.get(prefixo).add(grupo);
+  }
+  const grupoPorPrefixo = new Map();
+  for (const [prefixo, grupos] of gruposPorPrefixo) {
+    if (grupos.size === 1) grupoPorPrefixo.set(prefixo, [...grupos][0]);
+  }
+  indices = { grupoPorNome, grupoPorPrefixo };
+  indicesPorConfig.set(config, indices);
+  return indices;
+}
+
+// Nomes a tentar, do mais específico ao mais genérico: o nome inteiro, o prefixo antes do
+// 1º " - " ("Casa de máquinas - Insumos - MG" -> "casa de máquinas"), esse prefixo antes de
+// "/" ("Climatizador /Ar condicionado" -> "climatizador") e, para cada um, sem o
+// "Funcionamento (de)" do começo ("Funcionamento Empilhadeira" -> "empilhadeira").
+export function candidatosDoEquipamento(chave) {
+  const prefixo = prefixoAntesDoHifen(chave);
+  const base = [chave, prefixo, prefixo.split("/")[0].trim()];
+  const todos = [];
+  for (const nome of base) {
+    todos.push(nome, nome.replace(PREFIXO_FUNCIONAMENTO, "").trim());
+  }
+  return [...new Set(todos.filter(Boolean))];
+}
+
 export function grupoDoEquipamento(equipamento, config = lerConfiguracaoEquipamentos()) {
   if (!equipamento) return null;
-  return config.atribuicoes[normalizarEquipamento(equipamento)] ?? "Não classificado";
+  const chave = normalizarEquipamento(equipamento);
+  // Atribuição exata (o que está em Configurações) sempre manda.
+  const exato = config.atribuicoes[chave];
+  if (exato) return exato;
+
+  const { grupoPorNome, grupoPorPrefixo } = indicesDaConfig(config);
+  for (const candidato of candidatosDoEquipamento(chave)) {
+    const grupo = config.atribuicoes[candidato] ?? grupoPorNome.get(candidato) ?? grupoPorPrefixo.get(candidato);
+    if (grupo) return grupo;
+  }
+  return "Não classificado";
 }

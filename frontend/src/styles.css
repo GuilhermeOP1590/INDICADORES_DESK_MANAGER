@@ -107,6 +107,7 @@ body {
 
 .top-nav {
   display: flex;
+  flex-wrap: wrap; /* com muitos links, quebra em 2 linhas em vez de estourar a largura */
   gap: 4px;
 }
 
@@ -929,9 +930,10 @@ td.num, th.num {
   box-shadow: inset 0 0 0 1px var(--series-1);
 }
 
-/* Aguardando Peça — painel "Por loja": linha selecionada (filtra a lista) e total no rodapé */
-.aguardando-peca-lojas tr.linha-selecionada,
-.aguardando-peca-lojas tr.linha-selecionada:hover {
+/* Linha selecionada de uma tabela "mestre" que filtra outra lista (Aguardando Peça › Por loja,
+   drill de equipamento › lojas). */
+tr.linha-selecionada,
+tr.linha-selecionada:hover {
   background: var(--gridline);
   box-shadow: inset 3px 0 0 var(--series-1);
   font-weight: 500;
@@ -945,6 +947,22 @@ td.num, th.num {
 
 /* Linhas de tabela fora da tela não são renderizadas até rolar perto delas (tabelas longas). */
 tbody tr { content-visibility: auto; contain-intrinsic-size: auto 36px; }
+
+/* Lista de chamados agrupada (ChamadosList): cabeçalho clicável de cada grupo. Cabeçalho e
+   "Mostrar mais" ficam fora do content-visibility global — são poucos e precisam existir sempre
+   (altura certa, foco do teclado). */
+tbody tr.grupo-cabecalho,
+tbody tr.linha-mostrar-mais { content-visibility: visible; contain-intrinsic-size: none; }
+tr.grupo-cabecalho { cursor: pointer; background: var(--gridline); }
+tr.grupo-cabecalho:hover { background: rgba(42, 120, 214, 0.12); }
+tr.grupo-cabecalho td { padding-top: 6px; padding-bottom: 6px; }
+.grupo-cabecalho-botao {
+  background: none; border: none; padding: 0; cursor: pointer; font: inherit; color: var(--text-primary);
+  text-align: left; width: 100%;
+}
+.grupo-contagem { color: var(--text-secondary); font-size: 12px; }
+tr.linha-mostrar-mais td { text-align: center; }
+.lista-agrupamento { align-items: center; }
 
 /* ============================================================================================
    Carteira de Trabalho (tela /carteira + folha de impressão A4)
@@ -980,7 +998,7 @@ tbody tr { content-visibility: auto; contain-intrinsic-size: auto 36px; }
 .semana-prog-periodo { color: var(--text-secondary); font-size: 12px; }
 .semana-prog-nav { margin-left: auto; display: flex; gap: 6px; }
 .semana-prog-grade { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
-.semana-prog-dia { border: 1px solid var(--gridline); border-radius: 6px; padding: 4px; display: flex; flex-direction: column; gap: 4px; min-height: 92px; }
+.semana-prog-dia { border: 1px solid var(--gridline); border-radius: 6px; padding: 4px; display: flex; flex-direction: column; gap: 4px; min-height: 92px; min-width: 0; overflow-wrap: anywhere; }
 .semana-prog-dia.hoje .semana-prog-cabecalho strong { color: var(--series-1); }
 .semana-prog-dia.escolhido { border: 2px solid var(--series-1); background: rgba(42, 120, 214, 0.05); }
 .semana-prog-cabecalho {
@@ -996,9 +1014,10 @@ tbody tr { content-visibility: auto; contain-intrinsic-size: auto 36px; }
   display: flex; flex-direction: column; gap: 1px; align-items: flex-start;
   border: 1px solid var(--gridline); border-left: 3px solid var(--series-1); border-radius: 4px;
   padding: 4px 6px; font-size: 11px; background: var(--page-plane); color: var(--text-secondary);
+  max-width: 100%;
 }
 .semana-prog-cartao strong { color: var(--text-primary); font-size: 11.5px; }
-.semana-prog-cartao .carteira-selo { font-size: 10px; margin-top: 2px; }
+.semana-prog-cartao .carteira-selo { font-size: 10px; margin-top: 2px; white-space: normal; }
 .semana-prog-cartao.rascunho { border: 1px dashed var(--series-1); border-left-width: 3px; background: rgba(42, 120, 214, 0.08); }
 .semana-prog-cartao.conflito { border-color: var(--status-critical); border-left-color: var(--status-critical); background: rgba(208, 59, 59, 0.08); }
 .semana-prog-tag { font-size: 10px; font-weight: 700; color: var(--series-1); text-transform: uppercase; }
@@ -1097,6 +1116,13 @@ tbody tr { content-visibility: auto; contain-intrinsic-size: auto 36px; }
   border-radius: 5px;
   font-size: 12px;
 }
+
+/* Tabela larga (9 colunas com selects e datas): rola na horizontal dentro do painel em vez de
+   vazar por baixo do painel lateral fixo. */
+.tabela-rolavel { max-width: 100%; overflow-x: auto; }
+.carteira-tabela-selecao td { vertical-align: top; }
+.carteira-tabela-selecao input[type="date"] { width: 8.75em; }
+.carteira-tabela-selecao .carteira-selo { white-space: normal; border-radius: 8px; }
 
 .carteira-tabela-selecao select.carteira-campo-invalido { border-color: var(--status-critical); }
 .carteira-linha-marcada { background: rgba(42, 120, 214, 0.08); }
@@ -1351,4 +1377,59 @@ tbody tr { content-visibility: auto; contain-intrinsic-size: auto 36px; }
   }
 
   .carteira-folha * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+/* Drill de equipamento por loja (EquipamentoPorCliente): lojas à esquerda, lista à direita. */
+.drill-mestre-detalhe {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.drill-mestre { max-height: 70vh; overflow-y: auto; }
+.drill-mestre-tabela { width: 100%; }
+.drill-mestre-tabela tbody tr { content-visibility: visible; contain-intrinsic-size: none; }
+.drill-mestre-select { display: none; width: 100%; }
+/* A lista (ChamadosList, muitas colunas) rola dentro da própria coluna — a de lojas fica parada. */
+.drill-detalhe { min-width: 0; overflow-x: auto; }
+
+@media (max-width: 900px) {
+  .drill-mestre-detalhe { grid-template-columns: 1fr; }
+  .drill-mestre { max-height: none; overflow: visible; }
+  .drill-mestre-tabela { display: none; }
+  .drill-mestre-select { display: block; }
+}
+
+/* ============================================================================================
+   Plano de preventivas (Equipamentos → Plano de preventivas)
+   ============================================================================================ */
+.link-btn {
+  background: none; border: none; padding: 0; cursor: pointer; font: inherit;
+  color: var(--series-1); text-decoration: underline;
+}
+.link-btn:disabled { color: var(--text-muted); cursor: default; text-decoration: none; }
+.plano-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 1100px) { .plano-layout { grid-template-columns: minmax(0, 1fr); } }
+.plano-periodicidades { margin: 0 0 12px; }
+.plano-ranking table td { cursor: pointer; }
+.plano-ranking tr.linha-selecionada td { font-weight: 600; }
+.selo-plano {
+  display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  border: 1px solid transparent; white-space: nowrap;
+}
+.selo-vencida { background: rgba(208, 59, 59, 0.12); color: var(--status-critical); border-color: rgba(208, 59, 59, 0.45); }
+.selo-vence { background: rgba(250, 178, 25, 0.16); color: #9a6a00; border-color: rgba(250, 178, 25, 0.6); }
+.selo-em-dia { background: rgba(12, 163, 12, 0.12); color: #0a7d0a; border-color: rgba(12, 163, 12, 0.45); }
+.selo-sem-exec { background: rgba(74, 58, 167, 0.12); color: #4a3aa7; border-color: rgba(74, 58, 167, 0.4); }
+.selo-sem-periodicidade { background: var(--gridline); color: var(--text-secondary); border-color: var(--baseline); }
+.plano-aviso { font-size: 12px; color: var(--text-secondary); margin: 8px 0 0; }
+.stat-tile.ativo { outline: 2px solid var(--series-1); outline-offset: -2px; }
+.selo-inferido {
+  margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 10px; font-weight: 600;
+  background: rgba(250, 178, 25, 0.16); color: #9a6a00; border: 1px solid rgba(250, 178, 25, 0.6);
 }

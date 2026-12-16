@@ -6,6 +6,7 @@ import { DrillDownContent } from "../components/DrillDownContent.jsx";
 import { useDrillDown } from "../lib/useDrillDown.js";
 import { SortableTh } from "../components/SortableTh.jsx";
 import { useSort } from "../lib/useSort.js";
+import { assuntoSemPrefixo } from "../lib/assunto.js";
 
 // Sem filtro de período/UF — diferente de todo o resto do app, aqui o objetivo é justamente
 // nunca perder de vista um condenado antigo. Some da lista sozinho quando alguém muda o
@@ -85,7 +86,7 @@ export default function ChamadosCondenados() {
               onClose={drill.fechar}
               onBack={drill.pilha.length > 1 ? drill.voltar : undefined}
             >
-              <DrillDownContent topo={drill.topo} onAbrirChamado={drill.abrirChamado} onAbrirLista={drill.abrirListaEmpilhada} />
+              <DrillDownContent topo={drill.topo} onAtualizarTopo={drill.atualizarTopo} onAbrirChamado={drill.abrirChamado} onAbrirLista={drill.abrirListaEmpilhada} />
             </Modal>
           )}
 
@@ -138,7 +139,7 @@ export default function ChamadosCondenados() {
                           onClick={() => drill.abrirChamado({ chave: c.chave, codChamado: c.codChamado })}
                         >
                           <td>{c.codChamado}</td>
-                          <td>{c.assunto}</td>
+                          <td title={c.assunto}>{assuntoSemPrefixo(c.assunto)}</td>
                           <td>{c.cliente ?? "—"}</td>
                           <td>{c.especialidade ?? "—"}</td>
                           <td>{c.ics.length > 0 ? c.ics.join(", ") : "—"}</td>

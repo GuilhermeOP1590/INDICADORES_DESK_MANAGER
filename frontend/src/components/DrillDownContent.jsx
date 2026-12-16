@@ -6,6 +6,7 @@ import { HorizontalBarChart } from "./HorizontalBarChart.jsx";
 import { NivelDetalhePanel } from "./NivelDetalhePanel.jsx";
 import { RankingTable } from "./RankingTable.jsx";
 import { PcmListaSimples } from "./PcmListaSimples.jsx";
+import { EquipamentoPorCliente } from "./EquipamentoPorCliente.jsx";
 
 const formatBRL = (valor) => valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -27,7 +28,19 @@ function linhaOrcamento(no, label) {
   };
 }
 
-export function DrillDownContent({ topo, onAbrirChamado, onAbrirLista, onAbrirResumoCategoria, onAbrirResumoEquipamento }) {
+// onAtualizarTopo (opcional, normalmente drill.atualizarTopo): permite à lista de chamados guardar
+// o próprio estado e os dados no topo da pilha, para "← Voltar" do detalhe não perder nada.
+// onAbrirPorCliente (opcional): no sub-ranking de equipamentos, abre o passo "por loja" em vez de
+// ir direto para a lista.
+export function DrillDownContent({
+  topo,
+  onAbrirChamado,
+  onAbrirLista,
+  onAbrirResumoCategoria,
+  onAbrirResumoEquipamento,
+  onAtualizarTopo,
+  onAbrirPorCliente,
+}) {
   if (topo?.tipo === "resumoCliente") {
     return (
       <ClienteResumoTable
@@ -55,7 +68,13 @@ export function DrillDownContent({ topo, onAbrirChamado, onAbrirLista, onAbrirRe
         height={altura}
         formatValue={topo.formatValue}
         agregarOutros={false}
-        onBarClick={(label) => onAbrirLista({ ...topo.filtroBase, equipamento: label }, label, topo.fetcher)}
+        // Com cliente já fixado no filtro (filtro global de cliente), o passo "por loja" teria uma
+        // loja só — vai direto para a lista.
+        onBarClick={(label) =>
+          onAbrirPorCliente && !topo.filtroBase?.cliente
+            ? onAbrirPorCliente({ ...topo.filtroBase, equipamento: label }, label)
+            : onAbrirLista({ ...topo.filtroBase, equipamento: label }, label, topo.fetcher)
+        }
       />
     );
   }
@@ -100,14 +119,19 @@ export function DrillDownContent({ topo, onAbrirChamado, onAbrirLista, onAbrirRe
   // Orçamento por loja: 3º nível (só Manutenção) — Equipamento individual. Clicar abre a
   // lista de chamados de verdade (GET /api/chamados).
   if (topo?.tipo === "resumoEquipamentoOrcamento") {
-    const linhas = topo.porEquipamento.map((e) => linhaOrcamento(e, e.equipamento));
+    const linhas = topo.porEquipamento.map((e) => ({ ...linhaOrcamento(e, e.equipamento), semEquipamento: e.semEquipamento, tipo: e.tipo }));
     return (
       <RankingTable
         data={linhas}
         nomeColuna="Equipamento"
         formatValue={formatBRL}
         colunasExtras={COLUNAS_ORCAMENTO}
-        onSelecionar={(label) => onAbrirLista({ ...topo.filtroBase, equipamento: label }, label)}
+        // "Sem equipamento" não tem nome pra filtrar: abre a lista pelo tipo, só chamados sem equipamento.
+        onSelecionar={(label, _agregado, linha) =>
+          linha?.semEquipamento
+            ? onAbrirLista({ ...topo.filtroBase, semEquipamento: "1", tipo: linha.tipo || undefined }, label)
+            : onAbrirLista({ ...topo.filtroBase, equipamento: label }, label)
+        }
       />
     );
   }
@@ -126,8 +150,30 @@ export function DrillDownContent({ topo, onAbrirChamado, onAbrirLista, onAbrirRe
     );
   }
 
+  if (topo?.tipo === "porCliente") {
+    return (
+      <EquipamentoPorCliente
+        key={JSON.stringify(topo.filtros ?? {})}
+        topo={topo}
+        onAtualizarTopo={onAtualizarTopo}
+        onAbrirChamado={onAbrirChamado}
+      />
+    );
+  }
+
   if (topo?.tipo === "lista") {
-    return <ChamadosList filtros={topo.filtros} onAbrirChamado={onAbrirChamado} fetcher={topo.fetcher} />;
+    return (
+      <ChamadosList
+        key={JSON.stringify(topo.filtros ?? {})}
+        filtros={topo.filtros}
+        onAbrirChamado={onAbrirChamado}
+        fetcher={topo.fetcher}
+        estado={topo.estado}
+        onEstadoChange={onAtualizarTopo ? (estado) => onAtualizarTopo({ estado }) : undefined}
+        dadosCache={topo.dadosCache}
+        onDados={onAtualizarTopo ? (dadosCache) => onAtualizarTopo({ dadosCache }) : undefined}
+      />
+    );
   }
 
   if (topo?.tipo === "detalhe") {

@@ -67,7 +67,7 @@ export function MaximizableChart({
       />
 
       {drill.pilha !== null && (
-        <Modal title={drill.topo?.titulo ?? title} onClose={drill.fechar} onBack={drill.pilha.length > 0 ? drill.voltar : undefined}>
+        <Modal title={drill.trilha ?? title} onClose={drill.fechar} onBack={drill.pilha.length > 0 ? drill.voltar : undefined}>
           {!drill.topo &&
             (() => {
               const selecionar = (label, agregado, entry) => {
@@ -130,10 +130,12 @@ export function MaximizableChart({
             })()}
           <DrillDownContent
             topo={drill.topo}
+            onAtualizarTopo={drill.atualizarTopo}
             onAbrirChamado={drill.abrirChamado}
             onAbrirLista={(filtros, titulo) => drill.abrirListaEmpilhada(filtros, titulo, fetcher)}
             onAbrirResumoCategoria={drill.abrirResumoCategoriaOrcamento}
             onAbrirResumoEquipamento={drill.abrirResumoEquipamentoOrcamento}
+            onAbrirPorCliente={(filtros, titulo) => drill.abrirPorCliente(filtros, titulo, fetcher)}
           />
         </Modal>
       )}

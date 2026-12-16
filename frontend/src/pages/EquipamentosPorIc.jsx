@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { fetchEquipamentosPorIc } from "../api.js";
 import { StatTile } from "../components/StatTile.jsx";
 import { DonutChart } from "../components/DonutChart.jsx";
@@ -9,12 +10,22 @@ import { DrillDownContent } from "../components/DrillDownContent.jsx";
 import { DateFilterBar } from "../components/DateFilterBar.jsx";
 import { SubTabs } from "../components/SubTabs.jsx";
 import { useDrillDown } from "../lib/useDrillDown.js";
+import { useClientesDisponiveis } from "../lib/useClientesDisponiveis.js";
+import { useFiltroCliente } from "../lib/FiltroClienteContext.jsx";
+import { ClienteSelect } from "../components/ClienteSelect.jsx";
+import { PlanoPreventivas } from "../components/PlanoPreventivas.jsx";
+import { useUfsDisponiveis } from "../lib/useUfsDisponiveis.js";
 import { periodoMesFiscal, formatBR } from "../lib/datas.js";
 
 const formatBRL = (valor) => valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 // Rotina não é manutenção de fato (inspeção/checklist programado), então não entra como opção de
 // filtro aqui — só Preventiva x Corretiva importam pra análise de custo/recorrência por equipamento.
+const ABAS = [
+  { value: "plano", label: "Plano de preventivas" },
+  { value: "ic", label: "Por Ic (custo e MTTR)" },
+];
+
 const TIPOS_FILTRO = [
   { value: "", label: "Todos" },
   { value: "Preventiva", label: "Preventiva" },
@@ -122,7 +133,7 @@ function PerfilIc({ ic, onClose }) {
 
       {drill.pilha !== null && (
         <Modal title={drill.topo?.titulo ?? ""} onClose={drill.fechar} onBack={drill.pilha.length > 1 ? drill.voltar : undefined}>
-          <DrillDownContent topo={drill.topo} onAbrirChamado={drill.abrirChamado} onAbrirLista={drill.abrirListaEmpilhada} />
+          <DrillDownContent topo={drill.topo} onAtualizarTopo={drill.atualizarTopo} onAbrirChamado={drill.abrirChamado} onAbrirLista={drill.abrirListaEmpilhada} />
         </Modal>
       )}
     </Modal>
@@ -130,20 +141,52 @@ function PerfilIc({ ic, onClose }) {
 }
 
 export default function EquipamentosPorIc() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const aba = searchParams.get("aba") === "ic" ? "ic" : "plano";
+  // ?uf= vem do atalho "abrir plano →" da Manutenção (mantém a UF que estava filtrada lá).
+  const [uf, setUf] = useState(() => searchParams.get("uf") ?? "");
+  const ufsDisponiveis = useUfsDisponiveis();
   const [periodo, setPeriodo] = useState(periodoMesFiscal());
   const [tipo, setTipo] = useState("");
   const [state, setState] = useState({ status: "idle", payload: null, error: null });
   const [icSelecionado, setIcSelecionado] = useState(null);
   const [graficoAberto, setGraficoAberto] = useState(false);
+  const clientesDisponiveis = useClientesDisponiveis();
+  const { cliente, setCliente } = useFiltroCliente();
+  // Cálculo é sob demanda (botão), então só descartamos respostas antigas quando outro cálculo
+  // começou depois (ex.: trocar tipo/cliente no meio de um cálculo demorado).
+  const seqCalculo = useRef(0);
+  const clienteCalculado = useRef(null);
 
   async function calcular(tipoAtivo = tipo) {
+    const seq = ++seqCalculo.current;
+    clienteCalculado.current = cliente;
     setState((s) => ({ ...s, status: "loading" }));
     try {
-      const payload = await fetchEquipamentosPorIc({ ...periodo, tipo: tipoAtivo });
+      const payload = await fetchEquipamentosPorIc({ ...periodo, tipo: tipoAtivo, cliente: cliente || undefined });
+      if (seq !== seqCalculo.current) return;
       setState({ status: "ready", payload, error: null });
     } catch (error) {
+      if (seq !== seqCalculo.current) return;
       setState({ status: "error", payload: null, error: error.message });
     }
+  }
+
+  // Filtro global de cliente trocado (aqui, no ranking do plano ou em outra página) depois de já
+  // ter calculado — ou no meio do 1º cálculo: invalida o cálculo em andamento (seq), limpa o
+  // resultado do cliente anterior e, se estiver na aba Ic, recalcula; fora dela volta a "idle"
+  // (o usuário clica em Calcular quando voltar). Nunca mostra números de outro cliente.
+  useEffect(() => {
+    if (clienteCalculado.current === null || clienteCalculado.current === cliente) return;
+    seqCalculo.current += 1;
+    clienteCalculado.current = null;
+    setState({ status: "idle", payload: null, error: null });
+    if (aba === "ic") calcular();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cliente]);
+
+  function mudarAba(nova) {
+    setSearchParams(nova === "plano" ? {} : { aba: nova }, { replace: true });
   }
 
   function mudarTipo(novoTipo) {
@@ -157,18 +200,30 @@ export default function EquipamentosPorIc() {
     <div>
       <div className="page-toolbar">
         <div>
-          <h2 style={{ margin: 0, fontSize: 16 }}>Equipamentos por Ic</h2>
+          <h2 style={{ margin: 0, fontSize: 16 }}>Equipamentos</h2>
           <p className="subtitle">
-            Custo e recorrência por equipamento específico (Ic do DeskManager) — só chamados de
-            Manutenção com Ic identificado na interação.
+            {aba === "plano"
+              ? "Plano de preventivas por loja e equipamento: última preventiva concluída, próxima prevista e o que está vencido."
+              : "Custo e recorrência por equipamento específico (Ic do DeskManager) — só chamados de Manutenção com Ic identificado na interação."}
           </p>
         </div>
-        <DateFilterBar periodo={periodo} onChange={setPeriodo} />
-        <button className="refresh-btn" onClick={() => calcular()} disabled={state.status === "loading"}>
-          {state.status === "loading" ? "Calculando..." : "Calcular"}
-        </button>
+        {aba === "ic" && <DateFilterBar periodo={periodo} onChange={setPeriodo} />}
+        <ClienteSelect value={cliente} onChange={setCliente} clientes={clientesDisponiveis} uf={aba === "plano" ? uf : undefined} />
+        {aba === "ic" && (
+          <button className="refresh-btn" onClick={() => calcular()} disabled={state.status === "loading"}>
+            {state.status === "loading" ? "Calculando..." : "Calcular"}
+          </button>
+        )}
       </div>
 
+      <SubTabs options={ABAS} active={aba} onChange={mudarAba} />
+
+      {aba === "plano" && (
+        <PlanoPreventivas cliente={cliente} onClienteChange={setCliente} uf={uf} onUfChange={setUf} ufs={ufsDisponiveis} />
+      )}
+
+      {aba === "ic" && (
+      <>
       <SubTabs options={TIPOS_FILTRO} active={tipo} onChange={mudarTipo} />
 
       {state.status === "loading" && (
@@ -267,6 +322,8 @@ export default function EquipamentosPorIc() {
       )}
 
       {icSelecionado && <PerfilIc ic={icSelecionado} onClose={() => setIcSelecionado(null)} />}
+      </>
+      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ampliarParaTras, filtrarPorDataHistorico } from "./filtros.js";
+import { ampliarParaTras, filtrarPorCliente, filtrarPorDataHistorico, filtrarPorTaxonomia, listarClientes } from "./filtros.js";
 
 test("ampliarParaTras desloca dataInicio pra trás em N meses, mantendo dataFim", () => {
   const periodo = { dataInicio: "2026-09-01", dataFim: "2026-09-30" };
@@ -59,4 +59,41 @@ test("filtrarPorDataHistorico respeita os limites (inclusive) de dataInicio e da
     dataFim: "2026-09-30",
   });
   assert.deepEqual(resultado.map((c) => c.Chave), ["A", "B"]);
+});
+
+test("filtrarPorTaxonomia aplica tipo e tipoAtividade só quando informados", () => {
+  const chamados = [
+    { id: 1, tipo: "Corretiva", tipoAtividade: null },
+    { id: 2, tipo: "Preventiva", tipoAtividade: null },
+    { id: 3, tipo: "Corretiva", tipoAtividade: "Elétrica" },
+  ];
+  const ids = (lista) => lista.map((c) => c.id);
+  assert.deepEqual(ids(filtrarPorTaxonomia(chamados, {})), [1, 2, 3]);
+  assert.deepEqual(ids(filtrarPorTaxonomia(chamados, { tipo: "Corretiva" })), [1, 3]);
+  assert.deepEqual(ids(filtrarPorTaxonomia(chamados, { tipoAtividade: "Elétrica" })), [3]);
+  assert.deepEqual(ids(filtrarPorTaxonomia(chamados, { tipo: "Preventiva", tipoAtividade: "Elétrica" })), []);
+});
+
+test("filtrarPorCliente filtra pelo cliente exato e não mexe quando vazio", () => {
+  const chamados = [{ id: 1, cliente: "Loja A" }, { id: 2, cliente: "Loja B" }, { id: 3, cliente: null }];
+  assert.deepEqual(filtrarPorCliente(chamados, "Loja A").map((c) => c.id), [1]);
+  assert.equal(filtrarPorCliente(chamados, ""), chamados);
+  assert.equal(filtrarPorCliente(chamados, undefined), chamados);
+  assert.deepEqual(filtrarPorCliente(chamados, "Loja Z"), []);
+});
+
+test("listarClientes devolve clientes únicos com UF, por nome, ignorando sem cliente", () => {
+  const chamados = [
+    { cliente: "Loja B", uf: null },
+    { cliente: "Loja A", uf: "MG" },
+    { cliente: "Loja B", uf: "BA" },
+    { cliente: null, uf: "SP" },
+    { cliente: "Loja A", uf: "SP" },
+    { cliente: "Ápice", uf: undefined },
+  ];
+  assert.deepEqual(listarClientes(chamados), [
+    { cliente: "Ápice", uf: null },
+    { cliente: "Loja A", uf: "MG" },
+    { cliente: "Loja B", uf: "BA" },
+  ]);
 });

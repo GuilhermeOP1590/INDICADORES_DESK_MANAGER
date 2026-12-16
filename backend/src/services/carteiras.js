@@ -176,6 +176,18 @@ export function detectarDuplicidade(carteiras, codigos, abertos) {
   return codigos.filter((cod) => presos.has(cod)).map((cod) => ({ codChamado: cod, ...presos.get(cod) }));
 }
 
+// Códigos dos itens cujo chamado é de outra loja (cliente diferente de `loja`) — uma carteira é
+// sempre de UMA loja. `chamadoPorCodigo` = Map CodChamado -> chamado enriquecido; itens sem
+// chamado no mapa não entram aqui (são tratados como "não encontrados").
+export function itensDeOutraLoja(itens, chamadoPorCodigo, loja) {
+  return itens
+    .filter((i) => {
+      const chamado = chamadoPorCodigo.get(i.codChamado);
+      return chamado && chamado.cliente !== loja;
+    })
+    .map((i) => i.codChamado);
+}
+
 // Acrescenta "[CT-xxxx] <obs>" à observação existente do PCM, sem apagar o que já havia e sem
 // duplicar se a mesma marcação já estiver lá (ex.: reenvio da mesma carteira).
 export function mesclarObservacao(existente, idCarteira, nova) {

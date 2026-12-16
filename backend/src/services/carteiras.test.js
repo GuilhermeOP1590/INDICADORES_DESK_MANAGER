@@ -7,6 +7,7 @@ import {
   derivarSituacao,
   detectarDuplicidade,
   ehDevolvido,
+  itensDeOutraLoja,
   mesclarObservacao,
   montarCarteira,
   normalizarCarteira,
@@ -349,4 +350,15 @@ test("carteira legada Baixada: itens Pendente/Não executado contam como devolvi
     progresso: { total: 3, ativos: 1, resolvidos: 0, devolvidos: 2 },
   });
   assert.equal(derivarSituacao(legada, new Set(["A", "B"])).situacao, "Concluída");
+});
+
+test("itensDeOutraLoja aponta só os itens cujo chamado é de outra loja", () => {
+  const porCodigo = new Map([
+    ["A", { CodChamado: "A", cliente: "Loja 1" }],
+    ["B", { CodChamado: "B", cliente: "Loja 2" }],
+    ["C", { CodChamado: "C", cliente: null }],
+  ]);
+  const itens = [{ codChamado: "A" }, { codChamado: "B" }, { codChamado: "C" }, { codChamado: "X" }];
+  assert.deepEqual(itensDeOutraLoja(itens, porCodigo, "Loja 1"), ["B", "C"]);
+  assert.deepEqual(itensDeOutraLoja([{ codChamado: "A" }], porCodigo, "Loja 1"), []);
 });

@@ -70,7 +70,7 @@ export function CausaPanel({ carregar, filtroBase, onCarregado }) {
               }}
             />
           )}
-          <DrillDownContent topo={drill.topo} onAbrirChamado={drill.abrirChamado} onAbrirLista={drill.abrirListaEmpilhada} />
+          <DrillDownContent topo={drill.topo} onAtualizarTopo={drill.atualizarTopo} onAbrirChamado={drill.abrirChamado} onAbrirLista={drill.abrirListaEmpilhada} />
         </Modal>
       )}
     </div>

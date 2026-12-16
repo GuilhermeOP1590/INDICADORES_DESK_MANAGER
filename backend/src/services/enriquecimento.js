@@ -4,6 +4,7 @@ import { fetchUsuarios, fetchCodigoClientePorUsuario, fetchNomePorUsuario } from
 import { fetchUfPorCodigoCliente } from "./clientesUf.js";
 import { fetchChamados } from "./chamados.js";
 import { parseSlaNivel } from "./slaNivel.js";
+import { textoDeHtml } from "./textoHtml.js";
 
 // "APROVADORES" é um cliente/unidade fictício, criado só pra testar o fluxo de aprovação de
 // orçamento no DeskManager — não é uma unidade real, não deve aparecer em nenhum indicador.
@@ -36,7 +37,12 @@ export function distribuicaoSistemaDoChamado(chamado) {
 export function anexarArea(chamados, subCategoriaIndex) {
   return chamados.map((chamado) => {
     const classificacao = classificarChamado(chamado, subCategoriaIndex);
-    return { ...chamado, area: classificacao?.especialidade ?? "Outras áreas", tipo: classificacao?.tipo ?? null };
+    return {
+      ...chamado,
+      area: classificacao?.especialidade ?? "Outras áreas",
+      tipo: classificacao?.tipo ?? null,
+      equipamento: classificacao?.equipamento ?? null,
+    };
   });
 }
 
@@ -58,7 +64,7 @@ export function enriquecerChamados(chamados, { subCategoriaIndex, clientePorUsua
       solicitante: nomePorUsuario?.get(chamado.ChaveUsuario) ?? null,
       uf: ufDoChamado(chamado, { codigoClientePorUsuario, ufPorCodigoCliente }),
       distribuicaoSistema: distribuicaoSistemaDoChamado(chamado),
-      descricaoAbertura: chamado.Descricao ?? null,
+      descricaoAbertura: textoDeHtml(chamado.Descricao),
     });
   }
 

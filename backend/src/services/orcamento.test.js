@@ -168,3 +168,25 @@ test("buildPorEmpresaOrcamento separa a mesma empresa em UFs diferentes como ent
 test("buildPorEmpresaOrcamento retorna array vazio pra lista de chamados vazia", () => {
   assert.deepEqual(buildPorEmpresaOrcamento([], new Map()), []);
 });
+
+test("buildPorLojaOrcamento: Manutenção sem equipamento vira categoria pelo tipo e o 3º nível agrupa pelo nome normalizado", () => {
+  const chamados = [
+    { Chave: 1, NomeStatus: "Resolvido", especialidade: "Manutenção", equipamento: null, tipo: "Rotina", cliente: "Loja A" },
+    { Chave: 2, NomeStatus: "Resolvido", especialidade: "Manutenção", equipamento: null, tipo: "Outros/Não classificado", cliente: "Loja A" },
+    { Chave: 3, NomeStatus: "Resolvido", especialidade: "Manutenção", equipamento: "Empilhadeira", cliente: "Loja A" },
+    { Chave: 4, NomeStatus: "Resolvido", especialidade: "Manutenção", equipamento: "EMPILHADEIRA ", cliente: "Loja A" },
+  ];
+  const historicoMap = new Map([1, 2, 3, 4].map((k) => [k, { passouPorAguardandoAprovacao: true, valorAprovacao: 10 }]));
+
+  const [loja] = buildPorLojaOrcamento(chamados, historicoMap, CONFIG_TESTE);
+  const categorias = loja.porEspecialidade[0].porCategoria;
+  assert.ok(categorias.every((c) => c.categoria), "nenhuma categoria null");
+
+  const rotina = categorias.find((c) => c.categoria === "Sem equipamento — Rotina");
+  assert.deepEqual(rotina.porEquipamento.map((e) => [e.equipamento, e.semEquipamento, e.tipo]), [["Sem equipamento", true, "Rotina"]]);
+  assert.ok(categorias.find((c) => c.categoria === "Outros/Não classificado"));
+
+  const movimentacao = categorias.find((c) => c.categoria === "Movimentação");
+  assert.equal(movimentacao.porEquipamento.length, 1);
+  assert.deepEqual(movimentacao.porEquipamento[0].aprovado, { total: 2, valor: 20 });
+});

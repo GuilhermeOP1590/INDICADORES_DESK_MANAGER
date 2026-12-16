@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { fetchManutencao, fetchManutencaoCausas, fetchSlaNivelDetalhe } from "../api.js";
+import { fetchManutencao, fetchManutencaoCausas, fetchPlanoPreventivas, fetchSlaNivelDetalhe } from "../api.js";
 import { StatTile } from "../components/StatTile.jsx";
 import { SlaNiveisPanel } from "../components/SlaNiveisPanel.jsx";
 import { TeamPerformanceCards } from "../components/TeamPerformanceCards.jsx";
@@ -14,6 +14,9 @@ import { Modal } from "../components/Modal.jsx";
 import { DrillDownContent } from "../components/DrillDownContent.jsx";
 import { useDrillDown } from "../lib/useDrillDown.js";
 import { useUfsDisponiveis } from "../lib/useUfsDisponiveis.js";
+import { useClientesDisponiveis } from "../lib/useClientesDisponiveis.js";
+import { useFiltroCliente } from "../lib/FiltroClienteContext.jsx";
+import { ClienteSelect } from "../components/ClienteSelect.jsx";
 import { useDebouncedValue } from "../lib/useDebouncedValue.js";
 import { periodoMesFiscal } from "../lib/datas.js";
 import { TendenciaMensalManutencao } from "../components/TendenciaMensalManutencao.jsx";
@@ -46,13 +49,21 @@ export default function Manutencao() {
   const [detalhesAprovacao, setDetalhesAprovacao] = useState(null);
   const drill = useDrillDown();
   const ufsDisponiveis = useUfsDisponiveis();
+  const clientesDisponiveis = useClientesDisponiveis();
+  const { cliente, setCliente } = useFiltroCliente();
+  // Só a resposta da carga mais recente vale: trocar filtros rápido não pode deixar na tela o
+  // resultado de uma requisição antiga que terminou depois.
+  const seqLoad = useRef(0);
 
   async function load(forceRefresh = false) {
+    const seq = ++seqLoad.current;
     setState((s) => ({ ...s, status: "loading" }));
     try {
-      const payload = await fetchManutencao({ forceRefresh, ...periodo, q: busca || undefined, uf: uf || undefined });
+      const payload = await fetchManutencao({ forceRefresh, ...periodo, q: busca || undefined, uf: uf || undefined, cliente: cliente || undefined });
+      if (seq !== seqLoad.current) return;
       setState({ status: "ready", payload, error: null });
     } catch (error) {
+      if (seq !== seqLoad.current) return;
       setState({ status: "error", payload: null, error: error.message });
     }
   }
@@ -61,7 +72,22 @@ export default function Manutencao() {
     load();
     setDetalhesAprovacao(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [periodo.dataInicio, periodo.dataFim, busca, uf]);
+  }, [periodo.dataInicio, periodo.dataFim, busca, uf, cliente]);
+
+  // Sub-aba Preventiva: quantas preventivas estão vencidas no plano (histórico inteiro, mesmos
+  // filtros de UF/cliente) — só um aviso com atalho para a página do plano.
+  const [vencidasPlano, setVencidasPlano] = useState(null);
+  useEffect(() => {
+    if (tipoAtivo !== "Preventiva") return undefined;
+    let ativo = true;
+    setVencidasPlano(null);
+    fetchPlanoPreventivas({ uf: uf || undefined, cliente: cliente || undefined })
+      .then((plano) => ativo && setVencidasPlano(plano.totais.vencida))
+      .catch(() => ativo && setVencidasPlano(null));
+    return () => {
+      ativo = false;
+    };
+  }, [tipoAtivo, uf, cliente]);
 
   const contagemPorTipo = Object.fromEntries((state.payload?.porTipo ?? []).map((t) => [t.label, t.total]));
   const detalhe = tipoAtivo === GERAL ? state.payload?.geral : state.payload?.porTipoDetalhe?.[tipoAtivo];
@@ -72,6 +98,7 @@ export default function Manutencao() {
     ...periodo,
     q: busca || undefined,
     uf: uf || undefined,
+    cliente: cliente || undefined,
   };
 
   return (
@@ -92,6 +119,7 @@ export default function Manutencao() {
           onChange={(e) => setBuscaInput(e.target.value)}
         />
         <UfSelect value={uf} onChange={setUf} ufs={ufsDisponiveis} />
+        <ClienteSelect value={cliente} onChange={setCliente} clientes={clientesDisponiveis} uf={uf} />
       </div>
 
       {state.status === "error" && <div className="state-banner error">Erro ao carregar indicadores de Manutenção: {state.error}</div>}
@@ -110,6 +138,13 @@ export default function Manutencao() {
             active={tipoAtivo}
             onChange={setTipoAtivo}
           />
+
+          {tipoAtivo === "Preventiva" && vencidasPlano > 0 && (
+            <div className="state-banner warning">
+              <strong>{vencidasPlano}</strong> {vencidasPlano === 1 ? "preventiva vencida" : "preventivas vencidas"} no plano de
+              preventivas{cliente ? ` de ${cliente}` : ""} — <Link to={uf ? `/equipamentos-ic?uf=${encodeURIComponent(uf)}` : "/equipamentos-ic"}>abrir plano →</Link>
+            </div>
+          )}
 
           {tipoAtivo === "Outros/Não classificado" && (
             <div className="state-banner warning">
@@ -188,8 +223,8 @@ export default function Manutencao() {
               )}
 
               {drill.pilha !== null && (
-                <Modal title={drill.topo?.titulo ?? ""} onClose={drill.fechar} onBack={drill.pilha.length > 1 ? drill.voltar : undefined}>
-                  <DrillDownContent topo={drill.topo} onAbrirChamado={drill.abrirChamado} onAbrirLista={drill.abrirListaEmpilhada} />
+                <Modal title={drill.trilha ?? drill.topo?.titulo ?? ""} onClose={drill.fechar} onBack={drill.pilha.length > 1 ? drill.voltar : undefined}>
+                  <DrillDownContent topo={drill.topo} onAtualizarTopo={drill.atualizarTopo} onAbrirChamado={drill.abrirChamado} onAbrirLista={drill.abrirListaEmpilhada} />
                 </Modal>
               )}
 
@@ -201,12 +236,13 @@ export default function Manutencao() {
                     data={state.payload.porTipo}
                     color="var(--series-1)"
                     limit={5}
-                    filtroBase={{ especialidade: "Manutenção", ...periodo, q: busca || undefined, uf: uf || undefined }}
+                    filtroBase={{ especialidade: "Manutenção", ...periodo, q: busca || undefined, uf: uf || undefined, cliente: cliente || undefined }}
                     dimensaoFiltro="tipo"
                   />
                   <CausaPanel
-                    carregar={() => fetchManutencaoCausas({ ...periodo, q: busca || undefined, uf: uf || undefined })}
-                    filtroBase={{ especialidade: "Manutenção", ...periodo, q: busca || undefined, uf: uf || undefined }}
+                    key={`${periodo.dataInicio}|${periodo.dataFim}|${busca}|${uf}|${cliente}`}
+                    carregar={() => fetchManutencaoCausas({ ...periodo, q: busca || undefined, uf: uf || undefined, cliente: cliente || undefined })}
+                    filtroBase={{ especialidade: "Manutenção", ...periodo, q: busca || undefined, uf: uf || undefined, cliente: cliente || undefined }}
                     onCarregado={setDetalhesAprovacao}
                   />
                 </section>
@@ -223,16 +259,24 @@ export default function Manutencao() {
                   dimensaoFiltro="grupoEquipamento"
                 />
 
-                <MaximizableChart
-                  title="Por cliente"
-                  subtitle={`Ranking de lojas/unidades${tipoAtivo !== GERAL ? ` — ${tipoAtivo}` : ""} — clique numa barra`}
-                  data={detalhe.porCliente}
-                  color={COR_POR_TIPO[tipoAtivo]}
-                  limit={10}
-                  filtroBase={filtroBase}
-                  dimensaoFiltro="cliente"
-                  resumoPorCliente
-                />
+                {cliente ? (
+                  // Com o filtro global de cliente o ranking por cliente teria uma barra só.
+                  <div className="panel">
+                    <h2>Por cliente</h2>
+                    <p className="meta">Filtrado por {cliente} — o ranking por cliente fica oculto enquanto o filtro estiver ativo.</p>
+                  </div>
+                ) : (
+                  <MaximizableChart
+                    title="Por cliente"
+                    subtitle={`Ranking de lojas/unidades${tipoAtivo !== GERAL ? ` — ${tipoAtivo}` : ""} — clique numa barra`}
+                    data={detalhe.porCliente}
+                    color={COR_POR_TIPO[tipoAtivo]}
+                    limit={10}
+                    filtroBase={filtroBase}
+                    dimensaoFiltro="cliente"
+                    resumoPorCliente
+                  />
+                )}
 
                 <div className="panel full-width">
                   <h2>Por operador</h2>
@@ -241,7 +285,7 @@ export default function Manutencao() {
                 </div>
               </section>
 
-              {tipoAtivo === GERAL && <TendenciaMensalManutencao />}
+              {tipoAtivo === GERAL && <TendenciaMensalManutencao cliente={cliente || undefined} uf={uf || undefined} q={busca || undefined} />}
             </>
           )}
         </>

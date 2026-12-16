@@ -74,18 +74,23 @@ async function getJson(path, opts = {}) {
   return promessa;
 }
 
-// Envia uma escrita (PUT/POST/DELETE) e, se der certo, invalida o cache de leituras.
+// Envia uma escrita (PUT/POST/DELETE) e invalida o cache de leituras — também quando a escrita
+// falha: um erro (ex.: 409 "já está em outra carteira") costuma significar que o que está em
+// cache ficou velho, e uma falha no meio do caminho pode ter gravado parte da alteração.
 async function enviarJson(url, method, body, mensagemErro) {
   const init = { method };
   if (body !== undefined) {
     init.headers = { "Content-Type": "application/json" };
     init.body = JSON.stringify(body);
   }
-  const response = await fetch(url, init);
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.erro || mensagemErro);
-  invalidarCache();
-  return data;
+  try {
+    const response = await fetch(url, init);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.erro || mensagemErro);
+    return data;
+  } finally {
+    invalidarCache();
+  }
 }
 
 export function fetchIndicadores(opts) {
@@ -122,6 +127,11 @@ export function fetchOrcamentoResumoRapido(opts) {
 
 export function fetchUfsDisponiveis() {
   return getJson("/api/ufs", {});
+}
+
+// Clientes (lojas) com UF — filtro global de Manutenção/Engenharia/Equipamentos.
+export function fetchClientesDisponiveis() {
+  return getJson("/api/clientes", {});
 }
 
 export function fetchPeriodosDisponiveis() {
@@ -166,6 +176,18 @@ export function fetchConfiguracaoEquipamentos() {
 
 export async function salvarConfiguracaoEquipamentos(config) {
   return enviarJson("/api/configuracao/equipamentos", "PUT", config, "Falha ao salvar configuração de equipamentos");
+}
+
+export function fetchConfiguracaoPreventivas() {
+  return getJson("/api/configuracao/preventivas", {});
+}
+
+export async function salvarConfiguracaoPreventivas(config) {
+  return enviarJson("/api/configuracao/preventivas", "PUT", config, "Falha ao salvar configuração de preventivas");
+}
+
+export function fetchPlanoPreventivas(opts) {
+  return getJson("/api/manutencao/plano-preventivas", opts);
 }
 
 export function fetchPrioritarios() {

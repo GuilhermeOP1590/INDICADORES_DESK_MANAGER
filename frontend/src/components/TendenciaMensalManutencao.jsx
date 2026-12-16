@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchTendenciaMensalManutencao } from "../api.js";
 import { MonthlyBarChart } from "./MonthlyBarChart.jsx";
 import { DateFilterBar } from "./DateFilterBar.jsx";
@@ -12,10 +12,19 @@ const formatDias = (valor) => `${valor}d`;
 
 const TIPO_POR_SERIE = { valorPreventiva: "Preventiva", valorCorretiva: "Corretiva" };
 
-export function TendenciaMensalManutencao() {
+// `cliente`/`uf`/`q` (opcionais) vêm dos filtros da página de Manutenção: o cálculo e o drill
+// respeitam os três. Mudar um filtro (ou o período daqui) descarta o resultado anterior e
+// invalida um cálculo em andamento (seq) — a resposta velha nunca aparece sob o filtro novo.
+export function TendenciaMensalManutencao({ cliente, uf, q }) {
   const [periodo, setPeriodo] = useState(periodoMesFiscal());
   const [state, setState] = useState({ status: "idle", payload: null, error: null });
   const drill = useDrillDown();
+  const seqCalculo = useRef(0);
+
+  useEffect(() => {
+    seqCalculo.current += 1;
+    setState({ status: "idle", payload: null, error: null });
+  }, [cliente, uf, q, periodo.dataInicio, periodo.dataFim]);
 
   // Clique numa barra de despesa filtra também pelo tipo da série (Preventiva/Corretiva); no
   // gráfico de tempo aguardando peça (série única, sem tipo em TIPO_POR_SERIE) abre o mês inteiro.
@@ -23,17 +32,20 @@ export function TendenciaMensalManutencao() {
     const tipo = TIPO_POR_SERIE[dataKey];
     const { dataInicio, dataFim, titulo } = periodoDoPontoDaSerie(mes, "mes");
     drill.abrirLista(
-      { especialidade: "Manutenção", ...(tipo ? { tipo } : {}), dataInicio, dataFim },
+      { especialidade: "Manutenção", ...(tipo ? { tipo } : {}), dataInicio, dataFim, uf, cliente, q },
       tipo ? `${titulo} — ${tipo}` : titulo
     );
   }
 
   async function calcular() {
+    const seq = ++seqCalculo.current;
     setState((s) => ({ ...s, status: "loading" }));
     try {
-      const payload = await fetchTendenciaMensalManutencao(periodo);
+      const payload = await fetchTendenciaMensalManutencao({ ...periodo, uf, cliente, q });
+      if (seq !== seqCalculo.current) return;
       setState({ status: "ready", payload, error: null });
     } catch (error) {
+      if (seq !== seqCalculo.current) return;
       setState({ status: "error", payload: null, error: error.message });
     }
   }
@@ -90,7 +102,7 @@ export function TendenciaMensalManutencao() {
 
       {drill.pilha !== null && (
         <Modal title={drill.topo?.titulo ?? ""} onClose={drill.fechar} onBack={drill.pilha.length > 1 ? drill.voltar : undefined}>
-          <DrillDownContent topo={drill.topo} onAbrirChamado={drill.abrirChamado} onAbrirLista={drill.abrirListaEmpilhada} />
+          <DrillDownContent topo={drill.topo} onAtualizarTopo={drill.atualizarTopo} onAbrirChamado={drill.abrirChamado} onAbrirLista={drill.abrirListaEmpilhada} />
         </Modal>
       )}
     </div>

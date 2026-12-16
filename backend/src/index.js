@@ -11,6 +11,7 @@ import { frotaRouter } from "./routes/frota.js";
 import { basicAuth } from "./middleware/basicAuth.js";
 import { inicializar as inicializarPrioridades } from "./services/prioridades.js";
 import { inicializar as inicializarConfiguracaoEquipamentos } from "./services/configuracaoEquipamentos.js";
+import { inicializar as inicializarConfiguracaoPreventivas } from "./services/configuracaoPreventivas.js";
 import { inicializar as inicializarConfiguracaoIndicadores } from "./services/configuracaoIndicadores.js";
 import { inicializar as inicializarPcmPessoas } from "./services/pcmPessoas.js";
 import { inicializar as inicializarPcmAtribuicoes } from "./services/pcmAtribuicoes.js";
@@ -75,6 +76,7 @@ try {
   await Promise.all([
     inicializarPrioridades(),
     inicializarConfiguracaoEquipamentos(),
+    inicializarConfiguracaoPreventivas(),
     inicializarConfiguracaoIndicadores(),
     inicializarPcmPessoas(),
     inicializarPcmAtribuicoes(),

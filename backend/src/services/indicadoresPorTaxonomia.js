@@ -1,5 +1,5 @@
 import { classificarStatus, lerConfiguracao } from "./configuracaoIndicadores.js";
-import { grupoDoEquipamento, lerConfiguracaoEquipamentos } from "./configuracaoEquipamentos.js";
+import { grupoDoEquipamento, lerConfiguracaoEquipamentos, normalizarEquipamento } from "./configuracaoEquipamentos.js";
 import { buildPorNivel } from "./slaNivel.js";
 import { diasEmAberto } from "./indicadores.js";
 
@@ -22,7 +22,12 @@ export function agruparEquipamentos(chamados, config = lerConfiguracaoEquipament
     const grupo = grupoDoEquipamento(chamado.equipamento, config);
     const atual = porGrupo.get(grupo) || { label: grupo, total: 0, itensMap: new Map() };
     atual.total += 1;
-    atual.itensMap.set(chamado.equipamento, (atual.itensMap.get(chamado.equipamento) || 0) + 1);
+    // Chave normalizada: "Casa de máquinas" e "Casa de Máquinas" são o mesmo item (o rótulo
+    // exibido é o primeiro visto). O filtro `equipamento` de /chamados compara normalizado também.
+    const chave = normalizarEquipamento(chamado.equipamento);
+    const item = atual.itensMap.get(chave) || { label: chamado.equipamento, total: 0 };
+    item.total += 1;
+    atual.itensMap.set(chave, item);
     porGrupo.set(grupo, atual);
   }
 
@@ -30,8 +35,8 @@ export function agruparEquipamentos(chamados, config = lerConfiguracaoEquipament
     .map(({ label, total, itensMap }) => ({
       label,
       total,
-      itens: [...itensMap.entries()]
-        .map(([itemLabel, itemTotal]) => ({ label: itemLabel, total: itemTotal }))
+      itens: [...itensMap.values()]
+        .map((item) => ({ label: item.label, total: item.total }))
         .sort((a, b) => b.total - a.total),
     }))
     .sort((a, b) => b.total - a.total);

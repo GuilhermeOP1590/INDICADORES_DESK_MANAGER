@@ -19,7 +19,17 @@ import {
   STATUS_AGUARDANDO_PECA,
 } from "../services/indicadoresPorTaxonomia.js";
 import { buildOrcamento, buildResumoRapidoOrcamento, foiReprovado } from "../services/orcamento.js";
-import { excluirCancelados, filtrarPorData, filtrarPorUf, buscarPorTexto, ampliarParaTras, filtrarPorDataHistorico } from "../services/filtros.js";
+import {
+  excluirCancelados,
+  filtrarPorData,
+  filtrarPorUf,
+  filtrarPorCliente,
+  buscarPorTexto,
+  ampliarParaTras,
+  filtrarPorDataHistorico,
+  filtrarPorTaxonomia,
+  listarClientes,
+} from "../services/filtros.js";
 import { fetchDetalheChamado } from "../services/chamadoDetalhe.js";
 import { obterHistoricoEmLote } from "../services/historicoChamado.js";
 import { lerConfiguracao, salvarConfiguracao, classificarStatus } from "../services/configuracaoIndicadores.js";
@@ -31,6 +41,8 @@ import {
 } from "../services/configuracaoEquipamentos.js";
 import { lerPrioridades, adicionarOuAtualizarPrioridade, removerPrioridade } from "../services/prioridades.js";
 import { buildPorIc } from "../services/icsEquipamento.js";
+import { lerConfiguracaoPreventivas, salvarConfiguracaoPreventivas, validarConfiguracaoPreventivas } from "../services/configuracaoPreventivas.js";
+import { calcularPlano, totaisDoPlano, rankingPorLoja } from "../services/planoPreventivas.js";
 import { buildTendenciaMensal } from "../services/tendenciaMensalManutencao.js";
 import { buildTendenciaMensalPorCausa } from "../services/tendenciaMensalCausa.js";
 import { fetchUsuarios, fetchCodigoClientePorUsuario, fetchNomePorUsuario } from "../services/usuarios.js";
@@ -223,6 +235,7 @@ indicadoresRouter.get("/dashboard/chamados", async (req, res) => {
           uf: c.uf,
           area: c.area,
           tipo: c.tipo,
+          equipamento: c.equipamento ?? null,
           operador: nomeOperador(c),
           tempoResolucaoHoras: situacaoVolume === "finalizado" ? tempoResolucaoHoras : undefined,
           // Só faz sentido pra quem ainda não fechou — pra um chamado finalizado o que importa
@@ -349,7 +362,7 @@ async function chamadosDaEspecialidade(req, especialidade) {
   const { chamados } = await carregarChamadosEnriquecidos({ forceRefresh });
 
   const noPeriodo = filtrarPorUf(buscarPorTexto(filtrarPorData(excluirCancelados(chamados), periodo), req.query.q), req.query.uf);
-  return noPeriodo.filter((chamado) => chamado.especialidade === especialidade);
+  return filtrarPorCliente(noPeriodo, req.query.cliente).filter((chamado) => chamado.especialidade === especialidade);
 }
 
 indicadoresRouter.get("/manutencao", async (req, res) => {
@@ -514,11 +527,23 @@ indicadoresRouter.get("/periodos", async (req, res) => {
 // Resumo de um cliente/unidade específico, aberto ao clicar numa barra do gráfico "Por
 // cliente" — cruza Manutenção x Engenharia (o gráfico em si já é escopado a uma especialidade),
 // pra mostrar de onde vem a demanda real daquela unidade, não só o total de uma especialidade.
+// Clientes (lojas) para o filtro global de Manutenção/Engenharia/Equipamentos: [{ cliente, uf }].
+indicadoresRouter.get("/clientes", async (req, res) => {
+  try {
+    const forceRefresh = req.query.refresh === "true";
+    const { chamados } = await carregarChamadosEnriquecidos({ forceRefresh });
+    res.json({ clientes: listarClientes(excluirCancelados(chamados)) });
+  } catch (error) {
+    console.error(error);
+    res.status(502).json({ erro: error.message });
+  }
+});
+
 indicadoresRouter.get("/clientes/resumo", async (req, res) => {
   try {
     const forceRefresh = req.query.refresh === "true";
     const periodo = lerPeriodo(req);
-    const { cliente, q } = req.query;
+    const { cliente, q, tipo, tipoAtividade } = req.query;
 
     if (!cliente) {
       res.status(400).json({ erro: "Parâmetro cliente é obrigatório" });
@@ -527,7 +552,10 @@ indicadoresRouter.get("/clientes/resumo", async (req, res) => {
 
     const { chamados } = await carregarChamadosEnriquecidos({ forceRefresh });
     const noPeriodo = filtrarPorUf(buscarPorTexto(filtrarPorData(excluirCancelados(chamados), periodo), q), req.query.uf);
-    const doCliente = noPeriodo.filter((c) => c.cliente === cliente);
+    // tipo/tipoAtividade vêm da aba de onde o drill saiu (ex.: Manutenção › Corretiva): o resumo
+    // aplica o mesmo recorte que a lista de chamados aplicará ao clicar numa linha, para os
+    // números baterem com a barra clicada e com a lista.
+    const doCliente = filtrarPorTaxonomia(noPeriodo.filter((c) => c.cliente === cliente), { tipo, tipoAtividade });
 
     const config = lerConfiguracao();
     const porEspecialidade = new Map();
@@ -588,6 +616,9 @@ indicadoresRouter.get("/chamados", async (req, res) => {
       dimensao,
       foraDoTopo,
       nivel,
+      situacaoVolume,
+      semEquipamento,
+      grupoEquipamento,
     } = req.query;
 
     const { chamados } = await carregarChamadosEnriquecidos({ forceRefresh });
@@ -598,8 +629,18 @@ indicadoresRouter.get("/chamados", async (req, res) => {
     if (tipoAtividade) filtrados = filtrados.filter((c) => c.tipoAtividade === tipoAtividade);
     if (nivel) filtrados = filtrados.filter((c) => c.slaNivel === Number(nivel));
     if (atividade) filtrados = filtrados.filter((c) => valorDaDimensao(c, "atividade") === atividade);
-    if (equipamento) filtrados = filtrados.filter((c) => c.equipamento === equipamento);
+    // Comparação normalizada (trim/minúsculas/espaços), igual à chave dos itens do sub-ranking.
+    if (equipamento) {
+      const alvo = normalizarEquipamento(equipamento);
+      filtrados = filtrados.filter((c) => c.equipamento && normalizarEquipamento(c.equipamento) === alvo);
+    }
+    // Linha "Sem equipamento" do orçamento por loja (3º nível) — chamados sem equipamento.
+    if (semEquipamento === "1") filtrados = filtrados.filter((c) => !c.equipamento);
+    // Grupo efetivo do equipamento (mesmo grupoDoEquipamento dos painéis e do plano de preventivas).
+    if (grupoEquipamento) filtrados = filtrados.filter((c) => c.equipamento && grupoDoEquipamento(c.equipamento) === grupoEquipamento);
     if (cliente) filtrados = filtrados.filter((c) => c.cliente === cliente);
+    // "aberto" = ainda sem data de finalização (ex.: preventivas abertas do plano de preventivas).
+    if (situacaoVolume === "aberto") filtrados = filtrados.filter((c) => !isFinalizado(c));
     // "status" aceita 1 valor ou uma lista separada por vírgula (ex: os 2 status de "aguardando
     // peça" — Aguardando Peça do Estoque / Peça Enviada para Loja — contam como um card só).
     if (status) {
@@ -663,6 +704,8 @@ indicadoresRouter.get("/chamados", async (req, res) => {
           dataFinalizacao: finalizado ? c.DataFinalizacao : null,
           horaFinalizacao: finalizado ? c.HoraFinalizacao : null,
           cliente: c.cliente,
+          equipamento: c.equipamento ?? null,
+          tipo: c.tipo ?? null,
           solicitante: c.solicitante ?? null,
           uf: c.uf,
           operador: nomeOperador(c),
@@ -775,9 +818,14 @@ indicadoresRouter.get("/configuracao/equipamentos", async (req, res) => {
       porChaveNormalizada.set(chave, atual);
     }
 
-    const equipamentosDisponiveis = [...porChaveNormalizada.values()].sort((a, b) => b.total - a.total);
+    // Grupo efetivo de cada item (o mesmo que os painéis usam): "exato" = atribuição salva para
+    // aquele nome; senão inferido pelos fallbacks de grupoDoEquipamento (prefixo, nome do grupo...).
+    const config = lerConfiguracaoEquipamentos();
+    const equipamentosDisponiveis = [...porChaveNormalizada.entries()]
+      .map(([chave, item]) => ({ ...item, grupo: grupoDoEquipamento(item.label, config), exato: Boolean(config.atribuicoes[chave]) }))
+      .sort((a, b) => b.total - a.total);
 
-    res.json({ config: lerConfiguracaoEquipamentos(), equipamentosDisponiveis });
+    res.json({ config, equipamentosDisponiveis });
   } catch (error) {
     console.error(error);
     res.status(502).json({ erro: error.message });
@@ -791,6 +839,73 @@ indicadoresRouter.put("/configuracao/equipamentos", async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ erro: error.message });
+  }
+});
+
+indicadoresRouter.get("/configuracao/preventivas", async (req, res) => {
+  try {
+    const config = lerConfiguracaoPreventivas();
+    const { grupos } = lerConfiguracaoEquipamentos();
+    res.json({ config, grupos });
+  } catch (error) {
+    console.error(error);
+    res.status(502).json({ erro: error.message });
+  }
+});
+
+indicadoresRouter.put("/configuracao/preventivas", async (req, res) => {
+  try {
+    const erros = validarConfiguracaoPreventivas(req.body ?? {});
+    if (erros.length > 0) {
+      res.status(400).json({ erro: erros.join(" ") });
+      return;
+    }
+    const config = await salvarConfiguracaoPreventivas(req.body);
+    res.json({ config });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ erro: error.message });
+  }
+});
+
+// Plano de preventivas: usa o histórico INTEIRO em cache (sem filtro de período — a última
+// preventiva de um equipamento pode ter sido meses atrás). Filtros: uf, cliente, grupo.
+// O ranking ignora o filtro de cliente de propósito (serve pra escolher a loja).
+indicadoresRouter.get("/manutencao/plano-preventivas", async (req, res) => {
+  try {
+    const forceRefresh = req.query.refresh === "true";
+    const { chamados } = await carregarChamadosEnriquecidos({ forceRefresh });
+    const validos = excluirCancelados(chamados);
+    const config = lerConfiguracaoPreventivas();
+    const hoje = new Date().toLocaleDateString("sv-SE");
+
+    const daUf = filtrarPorUf(validos, req.query.uf);
+    const { grupo } = req.query;
+    const doGrupo = (linhas) => (grupo ? linhas.filter((l) => l.grupo === grupo) : linhas);
+
+    const plano = calcularPlano(filtrarPorCliente(daUf, req.query.cliente), config, hoje);
+    const linhas = doGrupo(plano.linhas);
+    const totais = totaisDoPlano(linhas);
+    const semCliente = req.query.cliente ? calcularPlano(daUf, config, hoje) : plano;
+    const ranking = rankingPorLoja(doGrupo(semCliente.linhas));
+
+    let historicoDesde = null;
+    for (const c of validos) {
+      if (c.DataCriacao && c.DataCriacao !== "0000-00-00" && (!historicoDesde || c.DataCriacao < historicoDesde)) historicoDesde = c.DataCriacao;
+    }
+
+    res.json({
+      linhas,
+      totais,
+      ranking,
+      config,
+      grupos: [...new Set(plano.linhas.map((l) => l.grupo))].sort((a, b) => a.localeCompare(b, "pt-BR")),
+      hoje,
+      historicoDesde,
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(502).json({ erro: error.message });
   }
 });
 
@@ -925,10 +1040,12 @@ indicadoresRouter.get("/configuracao/equipamentos/por-ic", async (req, res) => {
       res.status(400).json({ erro: "Período (dataInicio e dataFim) é obrigatório" });
       return;
     }
-    const { tipo } = req.query;
+    const { tipo, cliente } = req.query;
 
     const { chamados } = await carregarChamadosEnriquecidos({ forceRefresh });
-    const noPeriodo = filtrarPorData(excluirCancelados(chamados), periodo).filter((c) => c.especialidade === "Manutenção");
+    const noPeriodo = filtrarPorCliente(filtrarPorUf(filtrarPorData(excluirCancelados(chamados), periodo), req.query.uf), cliente).filter(
+      (c) => c.especialidade === "Manutenção"
+    );
 
     // Busca o histórico (Ics/horímetro/causa) sobre o período inteiro, não sobre o já filtrado por
     // tipo, pra reaproveitar o mesmo cache de 15min usado por Orçamento e outras abas.
@@ -955,7 +1072,10 @@ indicadoresRouter.get("/manutencao/tendencia-mensal", async (req, res) => {
     }
 
     const { chamados } = await carregarChamadosEnriquecidos({ forceRefresh });
-    const noPeriodo = filtrarPorData(excluirCancelados(chamados), periodo).filter((c) => c.especialidade === "Manutenção");
+    const noPeriodo = filtrarPorCliente(
+      filtrarPorUf(buscarPorTexto(filtrarPorData(excluirCancelados(chamados), periodo), req.query.q), req.query.uf),
+      req.query.cliente
+    ).filter((c) => c.especialidade === "Manutenção");
 
     const historicoMap = await obterHistoricoEmLote(noPeriodo);
     const tendencia = buildTendenciaMensal(noPeriodo, historicoMap);

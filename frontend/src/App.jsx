@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { NavLink, Route, Routes } from "react-router-dom";
 import logoEconomart from "./assets/economart-logo.png";
+import { FiltroClienteProvider } from "./lib/FiltroClienteContext.jsx";
 
 // Cada página vira um chunk separado (React.lazy) — o navegador só baixa o código da tela
 // aberta. O mesmo mapa de importadores é usado para pré-carregar a página quando o usuário
@@ -62,6 +63,7 @@ function propsPreload(rota) {
 
 export default function App() {
   return (
+    <FiltroClienteProvider>
     <div className="app">
       <header className="app-header">
         <div className="app-brand">
@@ -76,7 +78,7 @@ export default function App() {
             Manutenção
           </NavLink>
           <NavLink to="/equipamentos-ic" {...propsPreload("/equipamentos-ic")} className={({ isActive }) => (isActive ? "active" : "")}>
-            Equipamentos (Ic)
+            Equipamentos
           </NavLink>
           <NavLink to="/engenharia" {...propsPreload("/engenharia")} className={({ isActive }) => (isActive ? "active" : "")}>
             Engenharia
@@ -125,5 +127,6 @@ export default function App() {
         </Routes>
       </Suspense>
     </div>
+    </FiltroClienteProvider>
   );
 }

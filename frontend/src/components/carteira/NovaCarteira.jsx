@@ -18,6 +18,7 @@ import { useSort } from "../../lib/useSort.js";
 import { formatBR, formatISO } from "../../lib/datas.js";
 import { chamadoCombinaBusca, chamadoNoPeriodo, nivelSlaCombina, urgenciaCombina } from "../../lib/carteiraBusca.js";
 import { STATUS_PECA_NA_LOJA, URGENCIAS } from "./constantes.js";
+import { assuntoSemPrefixo } from "../../lib/assunto.js";
 
 // Mesma ordem da folha gerada pelo backend (GET /carteiras/:id) — usada só na pré-visualização,
 // que é montada aqui no navegador sem salvar.
@@ -65,6 +66,15 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
   const [salvando, setSalvando] = useState(false);
   const [versaoProgramacao, setVersaoProgramacao] = useState(0); // recarrega o calendário após salvar
   const preMarcacaoFeita = useRef(false);
+  // Proteção contra respostas fora de ordem: cada carga recebe um número de sequência e só a mais
+  // recente — e só se ainda for da loja/data corrente — atualiza o estado. Sem isso, trocar de
+  // loja rápido podia deixar na tela (e na carteira salva) os chamados da loja anterior.
+  const seqChamados = useRef(0);
+  const lojaCorrente = useRef(lojaInicial);
+  const seqVeiculos = useRef(0);
+  const dataCorrente = useRef(dataVisita);
+  const veiculoIdCorrente = useRef("");
+  veiculoIdCorrente.current = veiculoId; // lido no fim da carga de veículos (que roda fora do render)
 
   useEffect(() => {
     fetchCarteiraLojas()
@@ -76,43 +86,69 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
   }, []);
 
   async function carregarVeiculos(data) {
+    // Recarga de uma data que já não é a da tela (ex.: depois de salvar) não deve atropelar a atual.
+    if (data !== dataCorrente.current) return;
+    const seq = ++seqVeiculos.current;
+    const obsoleta = () => seq !== seqVeiculos.current || data !== dataCorrente.current;
     if (!data) {
       setVeiculos({ status: "ready", lista: [] });
+      setVeiculoId("");
       return;
     }
     setVeiculos((s) => ({ ...s, status: "loading" }));
     try {
       const resposta = await fetchCarteiraVeiculos(data);
+      if (obsoleta()) return;
       setVeiculos({ status: "ready", lista: resposta.veiculos });
+      // Veículo escolhido que não existe mais na lista desta data deixa de valer — e avisa.
+      const atual = veiculoIdCorrente.current;
+      if (atual && !resposta.veiculos.some((v) => v.id === atual)) {
+        setVeiculoId("");
+        setAviso("O veículo escolhido não está disponível na nova data — escolha outro.");
+      }
     } catch (error) {
+      if (obsoleta()) return;
       setVeiculos({ status: "ready", lista: [] });
       setErro(`Falha ao carregar a frota: ${error.message}`);
     }
   }
 
   useEffect(() => {
+    dataCorrente.current = dataVisita;
     carregarVeiculos(dataVisita);
   }, [dataVisita]);
 
   async function carregarChamados(lojaAlvo, { manterSelecao = false } = {}) {
+    // Recarga de uma loja que já não é a da tela (ex.: depois de salvar) não deve atropelar a atual.
+    if (lojaAlvo !== lojaCorrente.current) return;
+    const seq = ++seqChamados.current;
+    const obsoleta = () => seq !== seqChamados.current || lojaAlvo !== lojaCorrente.current;
     if (!lojaAlvo) {
       setChamados({ status: "idle", lista: [], uf: null, error: null });
       return;
     }
-    setChamados((s) => ({ ...s, status: "loading" }));
+    // Trocando de loja, a lista anterior sai de cena já (nada da loja velha pode ser marcado e salvo).
+    setChamados((s) =>
+      manterSelecao ? { ...s, status: "loading" } : { status: "loading", lista: [], uf: null, error: null }
+    );
     try {
       const resposta = await fetchCarteiraChamadosAbertos(lojaAlvo);
+      if (obsoleta()) return;
       setChamados({ status: "ready", lista: resposta.chamados, uf: resposta.uf, error: null });
       if (!manterSelecao) {
         setSelecionados(new Set());
         setEdicoes({});
       }
     } catch (error) {
+      if (obsoleta()) return;
       setChamados({ status: "error", lista: [], uf: null, error: error.message });
     }
   }
 
   useEffect(() => {
+    lojaCorrente.current = loja;
+    setSelecionados(new Set());
+    setEdicoes({});
     carregarChamados(loja);
     setFiltroArea("");
     setFiltroStatus("");
@@ -461,6 +497,7 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
               Mostrando <strong>{filtrados.length}</strong> de {chamados.lista.length} chamado(s) abertos
               {filtrados.length < chamados.lista.length ? " (filtrados)" : ""}
             </p>
+            <div className="tabela-rolavel">
             <table className="carteira-tabela-selecao">
               <thead>
                 <tr>
@@ -498,8 +535,8 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
                           <input type="checkbox" checked={marcado} disabled={bloqueado} onChange={() => alternar(c.codChamado)} />
                         </td>
                         <td>{c.codChamado}</td>
-                        <td className="carteira-assunto-clicavel" onClick={() => alternarExpandido(c.codChamado)}>
-                          {c.assunto}
+                        <td className="carteira-assunto-clicavel" title={c.assunto} onClick={() => alternarExpandido(c.codChamado)}>
+                          {assuntoSemPrefixo(c.assunto)}
                           {bloqueado && (
                             <span className="carteira-selo carteira-selo-emitida carteira-selo-inline">
                               Na {c.emCarteira.id} · {c.emCarteira.tecnico}
@@ -583,13 +620,14 @@ export function NovaCarteira({ lojaInicial, preMarcarPecaEnviada, onImprimir }) 
                 })}
                 {sorted.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="meta">
+                    <td colSpan={9} className="meta">
                       Nenhum chamado aberto com esse filtro.
                     </td>
                   </tr>
                 )}
               </tbody>
             </table>
+            </div>
           </div>
         )}
       </div>

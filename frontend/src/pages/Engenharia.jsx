@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchEngenharia, fetchEngenhariaCausas, fetchSlaNivelDetalhe } from "../api.js";
 import { StatTile } from "../components/StatTile.jsx";
@@ -14,6 +14,9 @@ import { Modal } from "../components/Modal.jsx";
 import { DrillDownContent } from "../components/DrillDownContent.jsx";
 import { useDrillDown } from "../lib/useDrillDown.js";
 import { useUfsDisponiveis } from "../lib/useUfsDisponiveis.js";
+import { useClientesDisponiveis } from "../lib/useClientesDisponiveis.js";
+import { useFiltroCliente } from "../lib/FiltroClienteContext.jsx";
+import { ClienteSelect } from "../components/ClienteSelect.jsx";
 import { useDebouncedValue } from "../lib/useDebouncedValue.js";
 import { periodoMesFiscal } from "../lib/datas.js";
 
@@ -37,13 +40,21 @@ export default function Engenharia() {
   const [detalhesAprovacao, setDetalhesAprovacao] = useState(null);
   const drill = useDrillDown();
   const ufsDisponiveis = useUfsDisponiveis();
+  const clientesDisponiveis = useClientesDisponiveis();
+  const { cliente, setCliente } = useFiltroCliente();
+  // Só a resposta da carga mais recente vale: trocar filtros rápido não pode deixar na tela o
+  // resultado de uma requisição antiga que terminou depois.
+  const seqLoad = useRef(0);
 
   async function load(forceRefresh = false) {
+    const seq = ++seqLoad.current;
     setState((s) => ({ ...s, status: "loading" }));
     try {
-      const payload = await fetchEngenharia({ forceRefresh, ...periodo, q: busca || undefined, uf: uf || undefined });
+      const payload = await fetchEngenharia({ forceRefresh, ...periodo, q: busca || undefined, uf: uf || undefined, cliente: cliente || undefined });
+      if (seq !== seqLoad.current) return;
       setState({ status: "ready", payload, error: null });
     } catch (error) {
+      if (seq !== seqLoad.current) return;
       setState({ status: "error", payload: null, error: error.message });
     }
   }
@@ -52,7 +63,14 @@ export default function Engenharia() {
     load();
     setDetalhesAprovacao(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [periodo.dataInicio, periodo.dataFim, busca, uf]);
+  }, [periodo.dataInicio, periodo.dataFim, busca, uf, cliente]);
+
+  // A aba de atividade escolhida pode sumir do payload ao mudar filtros (ex.: cliente sem
+  // chamados de Telhado) — nesse caso volta para Geral em vez de mostrar a tela vazia.
+  useEffect(() => {
+    if (state.status !== "ready" || tipoAtivo === GERAL) return;
+    if (!state.payload?.porAtividadeDetalhe?.[tipoAtivo]) setTipoAtivo(GERAL);
+  }, [state.status, state.payload, tipoAtivo]);
 
   const detalhe = tipoAtivo === GERAL ? state.payload?.geral : state.payload?.porAtividadeDetalhe?.[tipoAtivo];
 
@@ -62,6 +80,7 @@ export default function Engenharia() {
     ...periodo,
     q: busca || undefined,
     uf: uf || undefined,
+    cliente: cliente || undefined,
   };
 
   return (
@@ -82,6 +101,7 @@ export default function Engenharia() {
           onChange={(e) => setBuscaInput(e.target.value)}
         />
         <UfSelect value={uf} onChange={setUf} ufs={ufsDisponiveis} />
+        <ClienteSelect value={cliente} onChange={setCliente} clientes={clientesDisponiveis} uf={uf} />
       </div>
 
       {state.status === "error" && <div className="state-banner error">Erro ao carregar indicadores de Engenharia: {state.error}</div>}
@@ -169,8 +189,8 @@ export default function Engenharia() {
               />
 
               {drill.pilha !== null && (
-                <Modal title={drill.topo?.titulo ?? ""} onClose={drill.fechar} onBack={drill.pilha.length > 1 ? drill.voltar : undefined}>
-                  <DrillDownContent topo={drill.topo} onAbrirChamado={drill.abrirChamado} onAbrirLista={drill.abrirListaEmpilhada} />
+                <Modal title={drill.trilha ?? drill.topo?.titulo ?? ""} onClose={drill.fechar} onBack={drill.pilha.length > 1 ? drill.voltar : undefined}>
+                  <DrillDownContent topo={drill.topo} onAtualizarTopo={drill.atualizarTopo} onAbrirChamado={drill.abrirChamado} onAbrirLista={drill.abrirListaEmpilhada} />
                 </Modal>
               )}
 
@@ -182,28 +202,37 @@ export default function Engenharia() {
                     data={state.payload.porTipoAtividade}
                     color="var(--series-2)"
                     limit={8}
-                    filtroBase={{ especialidade: "Engenharia", ...periodo, q: busca || undefined, uf: uf || undefined }}
+                    filtroBase={{ especialidade: "Engenharia", ...periodo, q: busca || undefined, uf: uf || undefined, cliente: cliente || undefined }}
                     dimensaoFiltro="tipoAtividade"
                   />
                   <CausaPanel
-                    carregar={() => fetchEngenhariaCausas({ ...periodo, q: busca || undefined, uf: uf || undefined })}
-                    filtroBase={{ especialidade: "Engenharia", ...periodo, q: busca || undefined, uf: uf || undefined }}
+                    key={`${periodo.dataInicio}|${periodo.dataFim}|${busca}|${uf}|${cliente}`}
+                    carregar={() => fetchEngenhariaCausas({ ...periodo, q: busca || undefined, uf: uf || undefined, cliente: cliente || undefined })}
+                    filtroBase={{ especialidade: "Engenharia", ...periodo, q: busca || undefined, uf: uf || undefined, cliente: cliente || undefined }}
                     onCarregado={setDetalhesAprovacao}
                   />
                 </section>
               )}
 
               <section className="panel-grid">
-                <MaximizableChart
-                  title="Por cliente"
-                  subtitle={`Ranking de lojas/unidades${tipoAtivo !== GERAL ? ` — ${tipoAtivo}` : ""} — clique numa barra`}
-                  data={detalhe.porCliente}
-                  color="var(--series-2)"
-                  limit={10}
-                  filtroBase={filtroBase}
-                  dimensaoFiltro="cliente"
-                  resumoPorCliente
-                />
+                {cliente ? (
+                  // Com o filtro global de cliente o ranking por cliente teria uma barra só.
+                  <div className="panel">
+                    <h2>Por cliente</h2>
+                    <p className="meta">Filtrado por {cliente} — o ranking por cliente fica oculto enquanto o filtro estiver ativo.</p>
+                  </div>
+                ) : (
+                  <MaximizableChart
+                    title="Por cliente"
+                    subtitle={`Ranking de lojas/unidades${tipoAtivo !== GERAL ? ` — ${tipoAtivo}` : ""} — clique numa barra`}
+                    data={detalhe.porCliente}
+                    color="var(--series-2)"
+                    limit={10}
+                    filtroBase={filtroBase}
+                    dimensaoFiltro="cliente"
+                    resumoPorCliente
+                  />
+                )}
 
                 <div className="panel full-width">
                   <h2>Por operador</h2>
