@@ -18,6 +18,7 @@ const importadores = {
   ChamadosCondenados: () => import("./pages/ChamadosCondenados.jsx"),
   ChamadosAguardandoPeca: () => import("./pages/ChamadosAguardandoPeca.jsx"),
   CarteiraTrabalho: () => import("./pages/CarteiraTrabalho.jsx"),
+  FechamentoSemanal: () => import("./pages/FechamentoSemanal.jsx"),
   Configuracoes: () => import("./pages/Configuracoes.jsx"),
 };
 
@@ -32,6 +33,7 @@ const ChamadosPrioritarios = lazy(importadores.ChamadosPrioritarios);
 const ChamadosCondenados = lazy(importadores.ChamadosCondenados);
 const ChamadosAguardandoPeca = lazy(importadores.ChamadosAguardandoPeca);
 const CarteiraTrabalho = lazy(importadores.CarteiraTrabalho);
+const FechamentoSemanal = lazy(importadores.FechamentoSemanal);
 const Configuracoes = lazy(importadores.Configuracoes);
 
 // Rota do menu -> página, para o preload ao passar o mouse/focar.
@@ -47,6 +49,7 @@ const importadorPorRota = {
   "/condenados": importadores.ChamadosCondenados,
   "/aguardando-peca": importadores.ChamadosAguardandoPeca,
   "/carteira": importadores.CarteiraTrabalho,
+  "/fechamento-semanal": importadores.FechamentoSemanal,
   "/configuracoes": importadores.Configuracoes,
 };
 
@@ -104,6 +107,9 @@ export default function App() {
           <NavLink to="/carteira" {...propsPreload("/carteira")} className={({ isActive }) => (isActive ? "active" : "")}>
             Carteira de Trabalho
           </NavLink>
+          <NavLink to="/fechamento-semanal" {...propsPreload("/fechamento-semanal")} className={({ isActive }) => (isActive ? "active" : "")}>
+            Fechamento Semanal
+          </NavLink>
           <NavLink to="/configuracoes" {...propsPreload("/configuracoes")} className={({ isActive }) => (isActive ? "active" : "")}>
             Configurações
           </NavLink>
@@ -123,6 +129,7 @@ export default function App() {
           <Route path="/condenados" element={<ChamadosCondenados />} />
           <Route path="/aguardando-peca" element={<ChamadosAguardandoPeca />} />
           <Route path="/carteira" element={<CarteiraTrabalho />} />
+          <Route path="/fechamento-semanal" element={<FechamentoSemanal />} />
           <Route path="/configuracoes" element={<Configuracoes />} />
         </Routes>
       </Suspense>

@@ -1433,3 +1433,81 @@ tr.linha-mostrar-mais td { text-align: center; }
   margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 10px; font-weight: 600;
   background: rgba(250, 178, 25, 0.16); color: #9a6a00; border: 1px solid rgba(250, 178, 25, 0.6);
 }
+
+/* ---------- Fechamento Semanal (prefixo fs-) ---------- */
+.fs-carregando .fs-cards, .fs-carregando .fs-grid { opacity: 0.6; transition: opacity 0.15s; }
+.fs-topo { align-items: flex-end; }
+.fs-semana-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fs-semana-nav .refresh-btn:disabled { opacity: 0.4; cursor: default; }
+.fs-semana-rotulo { min-width: 210px; text-align: center; font-weight: 600; font-size: 15px; }
+.fs-semana-rotulo small { display: block; font-weight: 400; color: var(--text-muted); font-size: 12px; }
+.fs-pill-andamento {
+  display: inline-block; margin-left: 6px; font-size: 11px; padding: 1px 8px; border-radius: 999px;
+  border: 1px solid var(--status-good); color: var(--status-good); font-weight: 500; vertical-align: middle;
+}
+.fs-chips-topo { margin-top: 8px; }
+.fs-loja-input {
+  background: var(--surface-1); border: 1px solid var(--border); color: var(--text-primary);
+  padding: 6px 10px; border-radius: 6px; font-size: 13px; min-width: 220px;
+}
+.fs-aviso { font-size: 12px; color: var(--text-muted); margin: -8px 0 12px; }
+.fs-card.fs-card-ativo { outline: 2px solid var(--text-primary); outline-offset: -1px; }
+.fs-card .meta { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
+.fs-card-label { display: inline-flex; align-items: center; gap: 6px; }
+.fs-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex: none; }
+.fs-delta { font-weight: 600; }
+.fs-delta-alta { color: var(--status-good); }
+.fs-delta-queda { color: var(--status-critical); }
+.fs-delta-igual { color: var(--text-muted); }
+.fs-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; margin-bottom: 12px; }
+@media (max-width: 860px) { .fs-grid { grid-template-columns: minmax(0, 1fr); } }
+.fs-coluna { display: flex; flex-direction: column; gap: 12px; }
+.fs-panel-topo { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.fs-legenda { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); }
+.fs-legenda span { display: inline-flex; align-items: center; gap: 5px; }
+.fs-traco { width: 16px; border-top: 2px dashed var(--text-muted); display: inline-block; }
+.fs-linha { width: 16px; border-top: 2px solid var(--text-primary); display: inline-block; }
+.fs-chart { position: relative; }
+.fs-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.fs-hoje-fundo { fill: var(--text-primary); fill-opacity: 0.05; }
+.fs-alvo { cursor: pointer; }
+.fs-alvo-futuro { cursor: default; }
+.fs-tooltip {
+  position: absolute; top: 0; transform: translateX(-50%); pointer-events: none; z-index: 5;
+  background: var(--surface-1); border: 1px solid var(--border); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  border-radius: 8px; padding: 8px 10px; font-size: 12px; min-width: 160px;
+}
+.fs-tooltip-titulo { font-weight: 600; margin-bottom: 4px; }
+.fs-tooltip-linha { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+.fs-tooltip-linha span:first-child { display: inline-flex; align-items: center; gap: 5px; color: var(--text-secondary); }
+.fs-tooltip-total { border-top: 1px solid var(--gridline); margin-top: 4px; padding-top: 4px; }
+.fs-tooltip-dica { color: var(--text-muted); margin-top: 4px; }
+.fs-dica { font-size: 12px; color: var(--text-muted); margin: 6px 0 0; }
+.fs-uf-lista { display: flex; flex-direction: column; gap: 4px; max-height: 360px; overflow: auto; }
+.fs-uf-linha {
+  display: grid; grid-template-columns: 64px minmax(0, 1fr) 48px; align-items: center; gap: 8px;
+  background: none; border: 1px solid transparent; border-radius: 6px; padding: 4px 6px;
+  color: var(--text-primary); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.fs-uf-linha:hover:not(:disabled) { border-color: var(--series-1); }
+.fs-uf-linha:disabled { cursor: default; }
+.fs-uf-selecionada { border-color: var(--text-primary); font-weight: 600; }
+.fs-uf-esmaecida { opacity: 0.35; }
+.fs-uf-nome { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-uf-trilho { display: flex; height: 14px; background: var(--gridline); border-radius: 3px; overflow: hidden; }
+.fs-uf-segmento { height: 100%; }
+.fs-uf-valor { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.fs-af-valor { font-size: 26px; font-weight: 600; }
+.fs-af-linha { font-size: 13px; color: var(--text-secondary); margin-top: 6px; }
+
+/* Drill hierárquico do Fechamento Semanal (lojas → chamados → detalhe) */
+.fsd-trilha { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fsd-sep { color: var(--text-muted); }
+.fsd-elo { background: none; border: none; padding: 0; font: inherit; color: var(--series-1); cursor: pointer; }
+.fsd-elo:hover { text-decoration: underline; }
+.fsd-tabela { width: 100%; }
+.fsd-tabela tfoot td { border-top: 2px solid var(--border); }
+.fsd-linha { cursor: pointer; }
+.fsd-linha:hover td, .fsd-linha:focus td { background: var(--gridline); }
+.fsd-barra { display: block; height: 10px; min-width: 2px; border-radius: 3px; background: var(--series-1); }
+.fsd-topo { display: flex; justify-content: flex-end; margin-bottom: 8px; }

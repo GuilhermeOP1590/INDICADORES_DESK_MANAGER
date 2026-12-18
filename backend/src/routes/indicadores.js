@@ -45,6 +45,18 @@ import { lerConfiguracaoPreventivas, salvarConfiguracaoPreventivas, validarConfi
 import { calcularPlano, totaisDoPlano, rankingPorLoja } from "../services/planoPreventivas.js";
 import { buildTendenciaMensal } from "../services/tendenciaMensalManutencao.js";
 import { buildTendenciaMensalPorCausa } from "../services/tendenciaMensalCausa.js";
+import {
+  buildFechamentoSemanal,
+  buildPorUf,
+  filtrarFechadosDaSemana,
+  filtrarPorEspecialidadeSetor,
+  especialidadeValida,
+  normalizarSemana,
+  dataLocalHoje,
+  dataValida,
+  somarDias,
+  TIPOS as TIPOS_FECHAMENTO,
+} from "../services/fechamentoSemanal.js";
 import { fetchUsuarios, fetchCodigoClientePorUsuario, fetchNomePorUsuario } from "../services/usuarios.js";
 import { fetchUfPorCodigoCliente } from "../services/clientesUf.js";
 import { fetchSubCategorias } from "../services/subcategorias.js";
@@ -1081,6 +1093,108 @@ indicadoresRouter.get("/manutencao/tendencia-mensal", async (req, res) => {
     const tendencia = buildTendenciaMensal(noPeriodo, historicoMap);
 
     res.json({ tendencia, totalChamados: noPeriodo.length });
+  } catch (error) {
+    console.error(error);
+    res.status(502).json({ erro: error.message });
+  }
+});
+
+// Fechamento semanal (contrato: docs/superpowers/specs/2026-12-18-fechamento-semanal-contrato.md).
+// Pipeline SEM filtrarPorData (ela filtra por DataCriacao; aqui o corte é por DataFinalizacao,
+// feito em services/fechamentoSemanal.js) e sem histórico em lote.
+// Devolve { semUf, comUf }: semUf tem todos os filtros exceto `uf` (base do porUf, Adendo 1);
+// comUf é o conjunto da tela (semUf + filtro de UF).
+async function chamadosDoFechamentoSemanal(req) {
+  const forceRefresh = req.query.refresh === "true";
+  const { chamados } = await carregarChamadosEnriquecidos({ forceRefresh });
+  const semUf = filtrarPorEspecialidadeSetor(
+    filtrarPorCliente(buscarPorTexto(excluirCancelados(chamados), req.query.q), req.query.cliente),
+    req.query.especialidade
+  );
+  return { semUf, comUf: filtrarPorUf(semUf, req.query.uf) };
+}
+
+// Valida semana/especialidade; devolve a segunda-feira normalizada ou responde 400.
+function lerSemanaFechamento(req, res, hoje) {
+  const semana = normalizarSemana(req.query.semana || hoje);
+  if (!semana) {
+    res.status(400).json({ erro: "Semana inválida (use AAAA-MM-DD)" });
+    return null;
+  }
+  if (!especialidadeValida(req.query.especialidade)) {
+    res.status(400).json({ erro: "Especialidade inválida (todas, Manutenção ou Engenharia)" });
+    return null;
+  }
+  return semana;
+}
+
+// Mesmo formato de item de /dashboard/chamados (consumido pelo ChamadosList), a partir do
+// chamado enriquecido (que já traz cliente/solicitante). Todos aqui são fechados.
+function itemListaFechado(c, config) {
+  const inicio = parseDateTime(c.DataCriacao, c.HoraCriacao);
+  const fim = parseDateTime(c.DataFinalizacao, c.HoraFinalizacao);
+  const tempoResolucaoHoras = inicio && fim ? Math.max(0, (fim.getTime() - inicio.getTime()) / (1000 * 60 * 60)) : null;
+  return {
+    chave: c.Chave,
+    codChamado: c.CodChamado,
+    assunto: c.Assunto,
+    status: c.NomeStatus,
+    situacao: classificarStatus(c.NomeStatus, config),
+    prioridade: c.NomePrioridade,
+    slaNivel: c.slaNivel,
+    dataCriacao: c.DataCriacao,
+    horaCriacao: c.HoraCriacao,
+    dataFinalizacao: c.DataFinalizacao,
+    horaFinalizacao: c.HoraFinalizacao,
+    cliente: c.cliente ?? null,
+    solicitante: c.solicitante ?? null,
+    uf: c.uf,
+    area: c.area ?? c.especialidade,
+    tipo: c.tipo,
+    equipamento: c.equipamento ?? null,
+    operador: nomeOperador(c),
+    tempoResolucaoHoras,
+    diasEmAberto: undefined,
+  };
+}
+
+indicadoresRouter.get("/fechamento-semanal", async (req, res) => {
+  try {
+    const hoje = dataLocalHoje();
+    const semana = lerSemanaFechamento(req, res, hoje);
+    if (!semana) return;
+
+    const { semUf, comUf } = await chamadosDoFechamentoSemanal(req);
+    res.json({
+      ...buildFechamentoSemanal(comUf, { semana, hoje, atualizadoEm: new Date().toISOString() }),
+      porUf: buildPorUf(semUf, { semana }),
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(502).json({ erro: error.message });
+  }
+});
+
+indicadoresRouter.get("/fechamento-semanal/chamados", async (req, res) => {
+  try {
+    const hoje = dataLocalHoje();
+    const semana = lerSemanaFechamento(req, res, hoje);
+    if (!semana) return;
+
+    const { dia, tipo } = req.query;
+    if (dia && (!dataValida(dia) || dia < semana || dia > somarDias(semana, 6))) {
+      res.status(400).json({ erro: "Dia inválido ou fora da semana" });
+      return;
+    }
+    if (tipo && !TIPOS_FECHAMENTO.includes(tipo)) {
+      res.status(400).json({ erro: "Tipo inválido (Preventiva, Corretiva, Rotina ou Outros)" });
+      return;
+    }
+
+    const { comUf } = await chamadosDoFechamentoSemanal(req);
+    const fechados = filtrarFechadosDaSemana(comUf, { semana, dia: dia || undefined, tipo: tipo || undefined });
+    const config = lerConfiguracao();
+    res.json({ total: fechados.length, chamados: fechados.map((c) => itemListaFechado(c, config)) });
   } catch (error) {
     console.error(error);
     res.status(502).json({ erro: error.message });

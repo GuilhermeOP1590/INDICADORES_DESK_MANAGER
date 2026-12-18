@@ -311,3 +311,17 @@ export async function atualizarVeiculo(id, dados) {
 export async function excluirVeiculo(id) {
   return enviarJson(`/api/frota/${encodeURIComponent(id)}`, "DELETE", undefined, "Falha ao excluir veículo");
 }
+
+// Fechamento Semanal: chamados FECHADOS por dia (seg→dom) da semana de `semana` (qualquer dia
+// dela). Contrato em docs/superpowers/specs/2026-12-18-fechamento-semanal-contrato.md.
+export function fetchFechamentoSemanal(opts) {
+  return getJson("/api/fechamento-semanal", opts ?? {});
+}
+
+// Lista do drill-down (mesmos filtros do resumo + dia/tipo opcionais). O ChamadosList espera
+// { chamados }: aceita tanto o array puro do contrato quanto o formato { total, chamados } de
+// /dashboard/chamados.
+export async function fetchFechamentoSemanalChamados(filtros) {
+  const resultado = await getJson("/api/fechamento-semanal/chamados", filtros ?? {});
+  return Array.isArray(resultado) ? { total: resultado.length, chamados: resultado } : resultado;
+}
