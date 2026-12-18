@@ -105,3 +105,24 @@ export function maximoRedondo(v) {
 
 // Rótulo do backend para chamados sem UF cadastrada (não é filtrável como `uf`).
 export const SEM_UF = "Sem UF";
+
+// Tipo bruto do chamado (taxonomia) → card da tela: Segurança e não classificados viram "Outros".
+export function tipoDoCard(tipo) {
+  return TIPOS_FECHAMENTO.includes(tipo) && tipo !== "Outros" ? tipo : "Outros";
+}
+
+// Ranking de lojas pelos chamados fechados (lista do drill). Desempate: nome da loja.
+export function rankingLojas(chamados) {
+  const porLoja = new Map();
+  for (const c of chamados ?? []) {
+    const nome = c?.cliente || "Sem loja";
+    let l = porLoja.get(nome);
+    if (!l) {
+      l = { cliente: nome, uf: c?.uf || "", total: 0, Preventiva: 0, Corretiva: 0, Rotina: 0, Outros: 0 };
+      porLoja.set(nome, l);
+    }
+    l.total += 1;
+    l[tipoDoCard(c?.tipo)] += 1;
+  }
+  return [...porLoja.values()].sort((a, b) => b.total - a.total || a.cliente.localeCompare(b.cliente, "pt-BR"));
+}

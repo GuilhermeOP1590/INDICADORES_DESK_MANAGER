@@ -1499,6 +1499,27 @@ tr.linha-mostrar-mais td { text-align: center; }
 .fs-uf-trilho { display: flex; height: 14px; background: var(--gridline); border-radius: 3px; overflow: hidden; }
 .fs-uf-segmento { height: 100%; }
 .fs-uf-valor { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+/* Ranking de lojas do Fechamento Semanal */
+.fs-ranking { margin-bottom: 12px; }
+.fs-ranking-dias { display: flex; flex-wrap: wrap; gap: 4px; }
+.fs-ranking-dia {
+  background: none; border: 1px solid var(--gridline); border-radius: 999px; padding: 2px 10px;
+  color: var(--text-secondary); font: inherit; font-size: 12px; cursor: pointer;
+}
+.fs-ranking-dia:hover:not(:disabled) { border-color: var(--series-1); color: var(--text-primary); }
+.fs-ranking-dia.ativo { border-color: var(--text-primary); color: var(--text-primary); font-weight: 600; }
+.fs-ranking-dia:disabled { opacity: 0.4; cursor: default; }
+.fs-ranking-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; transition: opacity 0.15s; }
+.fs-ranking-lista.fs-carregando { opacity: 0.6; }
+.fs-ranking-linha {
+  width: 100%; display: grid; grid-template-columns: 32px minmax(140px, 2fr) minmax(0, 3fr) 48px; align-items: center; gap: 8px;
+  background: none; border: 1px solid transparent; border-radius: 6px; padding: 4px 6px;
+  color: var(--text-primary); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.fs-ranking-linha:hover { border-color: var(--series-1); }
+.fs-ranking-pos { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.fs-ranking-nome { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-ranking-mais { margin-top: 8px; }
 .fs-af-valor { font-size: 26px; font-weight: 600; }
 .fs-af-linha { font-size: 13px; color: var(--text-secondary); margin-top: 6px; }
 

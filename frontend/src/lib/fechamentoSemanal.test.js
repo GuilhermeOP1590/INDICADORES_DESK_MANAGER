@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  rankingLojas,
+  tipoDoCard,
   segundaDaSemana,
   semanaIso,
   rotuloIntervalo,
@@ -63,4 +65,26 @@ test("maximoRedondo arredonda para uma escala legível", () => {
   assert.equal(maximoRedondo(0), 10);
   assert.equal(maximoRedondo(37), 50);
   assert.equal(maximoRedondo(120), 200);
+});
+
+test("tipoDoCard agrupa Segurança e não classificados em Outros", () => {
+  assert.equal(tipoDoCard("Corretiva"), "Corretiva");
+  assert.equal(tipoDoCard("Segurança"), "Outros");
+  assert.equal(tipoDoCard("Outros/Não classificado"), "Outros");
+  assert.equal(tipoDoCard(undefined), "Outros");
+});
+
+test("rankingLojas soma por loja, separa por tipo e ordena do maior para o menor", () => {
+  const r = rankingLojas([
+    { cliente: "LOJA B", uf: "MG", tipo: "Corretiva" },
+    { cliente: "LOJA A", uf: "BA", tipo: "Preventiva" },
+    { cliente: "LOJA B", uf: "MG", tipo: "Segurança" },
+    { cliente: "LOJA C", uf: "BA", tipo: "Rotina" },
+    { cliente: null, uf: "", tipo: "Corretiva" },
+  ]);
+  assert.deepEqual(r.map((l) => [l.cliente, l.total]), [["LOJA B", 2], ["LOJA A", 1], ["LOJA C", 1], ["Sem loja", 1]]);
+  assert.equal(r[0].Corretiva, 1);
+  assert.equal(r[0].Outros, 1);
+  assert.equal(r.reduce((s, l) => s + l.total, 0), 5);
+  assert.deepEqual(rankingLojas([]), []);
 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { fetchFechamentoSemanal } from "../api.js";
+import { fetchFechamentoSemanal, fetchFechamentoSemanalChamados } from "../api.js";
 import { StatTile } from "../components/StatTile.jsx";
 import { SubTabs } from "../components/SubTabs.jsx";
 import { UfSelect } from "../components/UfSelect.jsx";
@@ -27,6 +27,7 @@ import {
   situacaoDia,
   abertosFechados,
   maximoRedondo,
+  rankingLojas,
 } from "../lib/fechamentoSemanal.js";
 
 const ESPECIALIDADES = [
@@ -388,6 +389,104 @@ function BarrasPorUf({ porUf, tipo, ufSelecionada, onSelecionarUf }) {
   );
 }
 
+const LIMITE_RANKING = 10;
+
+// Ranking das lojas que mais fecharam no dia escolhido (ou na semana). Usa a mesma lista do
+// drill, então o ranking sempre bate com o que se vê ao clicar na barra do dia.
+function RankingLojas({ filtros, tipo, dias, hoje, diaRanking, onMudarDia, onAbrirLoja }) {
+  const [state, setState] = useState({ status: "loading", lojas: [], error: null });
+  const [verTodas, setVerTodas] = useState(false);
+  const chave = JSON.stringify({ ...filtros, ...(diaRanking ? { dia: diaRanking } : {}), ...(tipo ? { tipo } : {}) });
+
+  useEffect(() => {
+    let ativo = true;
+    setState((s) => ({ ...s, status: "loading", error: null }));
+    fetchFechamentoSemanalChamados(JSON.parse(chave))
+      .then((r) => ativo && setState({ status: "ready", lojas: rankingLojas(r?.chamados), error: null }))
+      .catch((e) => ativo && setState({ status: "error", lojas: [], error: e.message }));
+    return () => {
+      ativo = false;
+    };
+  }, [chave]);
+
+  useEffect(() => setVerTodas(false), [chave]);
+
+  const tipos = tipo ? [tipo] : TIPOS_FECHAMENTO;
+  const lojas = state.lojas;
+  const visiveis = verTodas ? lojas : lojas.slice(0, LIMITE_RANKING);
+  const max = lojas[0]?.total ?? 0;
+  const totalFechados = lojas.reduce((s, l) => s + l.total, 0);
+
+  return (
+    <div className="panel fs-ranking">
+      <div className="fs-panel-topo">
+        <h2>Ranking de lojas{tipo ? ` · ${tipo}` : ""}</h2>
+        <div className="fs-ranking-dias" role="group" aria-label="Período do ranking">
+          <button type="button" className={`fs-ranking-dia${!diaRanking ? " ativo" : ""}`} aria-pressed={!diaRanking} onClick={() => onMudarDia(null)}>
+            Semana
+          </button>
+          {dias.map((d, i) => {
+            const futuro = hoje && d.data > hoje;
+            return (
+              <button
+                key={d.data}
+                type="button"
+                className={`fs-ranking-dia${diaRanking === d.data ? " ativo" : ""}`}
+                aria-pressed={diaRanking === d.data}
+                disabled={futuro}
+                onClick={() => onMudarDia(d.data)}
+                title={formatBR(d.data)}
+              >
+                {DIAS_CURTOS[i]} {diaDoMes(d.data)}
+                {d.data === hoje ? "*" : ""}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <p className="subtitle">
+        {state.status === "ready"
+          ? `${totalFechados} ${totalFechados === 1 ? "chamado fechado" : "chamados fechados"} em ${lojas.length} ${lojas.length === 1 ? "loja" : "lojas"}${
+              diaRanking ? ` em ${formatBR(diaRanking)}${diaRanking === hoje ? " (parcial)" : ""}` : " na semana"
+            }.`
+          : " "}
+      </p>
+      {state.status === "error" && <div className="state-banner error">Erro ao carregar o ranking: {state.error}</div>}
+      {state.status === "loading" && lojas.length === 0 && <p className="subtitle">Carregando...</p>}
+      {state.status === "ready" && lojas.length === 0 && <p className="subtitle">Nenhum chamado fechado neste período com esses filtros.</p>}
+      {lojas.length > 0 && (
+        <ol className={`fs-ranking-lista${state.status === "loading" ? " fs-carregando" : ""}`}>
+          {visiveis.map((l, i) => (
+            <li key={l.cliente}>
+              <button type="button" className="fs-ranking-linha" onClick={() => onAbrirLoja(l.cliente, diaRanking)} title={`Ver os chamados fechados por ${l.cliente}`}>
+                <span className="fs-ranking-pos">{i + 1}º</span>
+                <span className="fs-ranking-nome">
+                  {l.cliente}
+                  {l.uf && <span className="meta"> · {l.uf}</span>}
+                </span>
+                <span className="fs-uf-trilho">
+                  {tipos.map((t) =>
+                    l[t] > 0 ? (
+                      <span key={t} className="fs-uf-segmento" title={`${t}: ${l[t]}`} style={{ width: `${(l[t] / max) * 100}%`, background: COR_TIPO_FECHAMENTO[t] }} />
+                    ) : null
+                  )}
+                </span>
+                <span className="fs-uf-valor">{l.total}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+      {lojas.length > LIMITE_RANKING && (
+        <button type="button" className="refresh-btn fs-ranking-mais" onClick={() => setVerTodas((v) => !v)}>
+          {verTodas ? `Mostrar só as ${LIMITE_RANKING} primeiras` : `Ver todas as ${lojas.length} lojas`}
+        </button>
+      )}
+      <p className="fs-dica">Clique numa loja para ver os chamados que ela fechou. O asterisco (*) marca hoje, ainda parcial.</p>
+    </div>
+  );
+}
+
 function ChipRemovivel({ rotulo, valor, onRemover }) {
   return (
     <span className="filtro-chip">
@@ -413,6 +512,8 @@ export default function FechamentoSemanal() {
   const ufsDisponiveis = useUfsDisponiveis();
   const clientesDisponiveis = useClientesDisponiveis();
   const [drill, setDrill] = useState(null); // { filtros, rotulo } do drill hierárquico aberto
+  // Dia do ranking de lojas: começa em hoje (semana atual) ou na semana inteira (semanas passadas).
+  const [rankingDia, setRankingDia] = useState(() => formatISO(new Date()));
   const [state, setState] = useState({ status: "loading", payload: null, error: null });
   const seqLoad = useRef(0);
 
@@ -451,6 +552,7 @@ export default function FechamentoSemanal() {
       if (nova > semanaMaxima) return;
       setSemana(nova);
       setDia(null);
+      setRankingDia(nova === semanaMaxima ? formatISO(new Date()) : null);
     },
     [semanaMaxima]
   );
@@ -499,7 +601,18 @@ export default function FechamentoSemanal() {
   // Clique numa barra: marca o dia (filtra o painel da lista) e abre o drill daquele dia.
   function abrirDia(data) {
     setDia(data);
+    setRankingDia(data);
     abrirDrill(data);
+  }
+
+  // Clique numa loja do ranking: drill já filtrado por ela, no mesmo dia/tipo do ranking.
+  function abrirLoja(nome, diaLoja) {
+    const idx = dias.findIndex((d) => d.data === diaLoja);
+    const quando = diaLoja ? `${idx >= 0 ? `${DIAS_CURTOS[idx]} ` : ""}${formatBR(diaLoja).slice(0, 5)}` : `Semana ${rotuloIntervalo(semana, fimSemana)}`;
+    setDrill({
+      filtros: { ...filtrosBase, cliente: nome, ...(diaLoja ? { dia: diaLoja } : {}), ...(tipo ? { tipo } : {}) },
+      rotulo: `${quando} · ${tipo ?? "Todos os tipos"} · ${nome}`,
+    });
   }
 
   // UF mudou (seletor ou gráfico): a loja escolhida aqui que não é dessa UF deixa de valer.
@@ -655,6 +768,16 @@ export default function FechamentoSemanal() {
               <GraficoAcumulado dias={dias} media={payload.mediaQuatroSemanas} tipo={tipo} hoje={hoje} />
             </div>
           </div>
+
+          <RankingLojas
+            filtros={filtrosBase}
+            tipo={tipo}
+            dias={dias}
+            hoje={hoje}
+            diaRanking={dias.some((d) => d.data === rankingDia) ? rankingDia : null}
+            onMudarDia={setRankingDia}
+            onAbrirLoja={abrirLoja}
+          />
 
           <div className="fs-grid">
             <div className="panel">
