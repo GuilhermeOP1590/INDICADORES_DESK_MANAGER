@@ -27,13 +27,26 @@ export function decodificarEntidades(texto) {
   return texto.replace(/&(#\d+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);/g, decodificarEntidade);
 }
 
+// O Desk às vezes devolve o texto escapado mais de uma vez (ex.: checklist automático vem como
+// "&amp;ndash;" e "&lt;br&gt;"). Desfaz o escape repetidamente (até 3 níveis) ANTES de tratar as tags,
+// senão sobra "&ndash;" e "<br>" literais na tela.
+function desescaparRepetido(texto) {
+  let atual = texto;
+  for (let i = 0; i < 3; i++) {
+    const proximo = decodificarEntidades(atual);
+    if (proximo === atual) break;
+    atual = proximo;
+  }
+  return atual;
+}
+
 export function textoDeHtml(html) {
   if (html == null) return null;
-  const semTags = String(html)
+  const semTags = desescaparRepetido(String(html))
     .replace(/<\s*br\s*\/?>/gi, "\n")
     .replace(/<\/\s*(p|div|li|tr|h[1-6])\s*>/gi, "\n")
-    .replace(/<[^>]*>/g, "");
-  const texto = decodificarEntidades(semTags)
+    .replace(/<\/?[a-zA-Z!][^<>]*>/g, "");
+  const texto = semTags
     .replace(/ /g, " ")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")

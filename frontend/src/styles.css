@@ -433,6 +433,7 @@ body {
 }
 
 .chamado-descricao {
+  white-space: pre-wrap;
   background: var(--page-plane);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -476,6 +477,7 @@ body {
 
 .interacao-texto {
   font-size: 13px;
+  white-space: pre-wrap;
 }
 
 .interacao-extra {

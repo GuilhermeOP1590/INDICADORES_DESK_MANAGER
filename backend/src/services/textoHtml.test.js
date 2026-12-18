@@ -18,3 +18,15 @@ test("mantém entidade desconhecida e trata nulo", () => {
   assert.equal(textoDeHtml("a &foo; b"), "a &foo; b");
   assert.equal(textoDeHtml(null), null);
 });
+
+test("desfaz escape duplo vindo do checklist automático (&amp;ndash; e &lt;br&gt;)", () => {
+  assert.equal(
+    textoDeHtml("Bom &amp;ndash; presente e leg&amp;iacute;vel.&lt;br&gt;&lt;br&gt;Cliente: RIBEIRAO DAS NEVES&lt;br&gt;Obs"),
+    "Bom – presente e legível.\n\nCliente: RIBEIRAO DAS NEVES\nObs"
+  );
+});
+
+test("não apaga texto com sinais de comparação que não são tags", () => {
+  assert.equal(textoDeHtml("temperatura &lt; 5 e pressão &gt; 2"), "temperatura < 5 e pressão > 2");
+  assert.equal(textoDeHtml("AT&amp;amp;T"), "AT&T");
+});

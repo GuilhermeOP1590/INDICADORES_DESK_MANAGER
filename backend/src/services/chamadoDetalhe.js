@@ -1,5 +1,6 @@
 import { deskPost } from "./deskApi.js";
 import { callDeskMcpTool } from "./deskMcp.js";
+import { textoDeHtml } from "./textoHtml.js";
 
 // "_8575"/"_9637" são os campos extras "Valor (R$)"/"Orçamento/Custo" — ver
 // docs/fontes-de-dados/interacoes-do-chamado.md pra como isso foi descoberto.
@@ -33,8 +34,11 @@ export async function fetchDetalheChamado({ chave, codChamado }) {
     fetchInteracoes({ chave, codChamado }),
   ]);
 
+  // Descrições chegam como HTML (às vezes escapado em dobro): entrega texto puro, que a tela exibe
+  // como texto — sem injetar HTML vindo do Desk na página.
+  const detalhe = detalheResp.TChamado;
   return {
-    detalhe: detalheResp.TChamado,
-    interacoes,
+    detalhe: detalhe ? { ...detalhe, Descricao: textoDeHtml(detalhe.Descricao) } : detalhe,
+    interacoes: interacoes.map((interacao) => ({ ...interacao, Descricao: textoDeHtml(interacao.Descricao) })),
   };
 }

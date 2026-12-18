@@ -70,7 +70,7 @@ export function ChamadoDetalhe({ chave, codChamado }) {
             </span>
           )}
         </div>
-        <div className="chamado-descricao" dangerouslySetInnerHTML={{ __html: detalhe.Descricao }} />
+        <div className="chamado-descricao">{detalhe.Descricao}</div>
       </div>
 
       <h4>Interações ({interacoes.length})</h4>
@@ -85,7 +85,7 @@ export function ChamadoDetalhe({ chave, codChamado }) {
               <span className="interacao-status">{interacao.Status?.[0]?.text}</span>
               <span>{campoRef(interacao.Operador)}</span>
             </div>
-            <div className="interacao-texto" dangerouslySetInnerHTML={{ __html: interacao.Descricao }} />
+            <div className="interacao-texto">{interacao.Descricao}</div>
             {(interacao.CodCausa?.[0]?.text || interacao.TotalHoras || interacao._8575) && (
               <div className="interacao-extra">
                 {interacao.CodCausa?.[0]?.text && <>Causa: {interacao.CodCausa[0].text} · </>}
