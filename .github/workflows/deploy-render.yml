@@ -14,4 +14,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Chamar o Deploy Hook do Render
-        run: curl -fsS -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          # Sem o secret, o deploy depende só do Auto-Deploy nativo do Render: avisa em vez de
+          # falhar (antes o curl com URL vazia deixava todo push com X vermelho).
+          if [ -z "$HOOK" ]; then
+            echo "::warning::Secret RENDER_DEPLOY_HOOK_URL não configurado — deploy fica a cargo do Auto-Deploy do Render."
+            exit 0
+          fi
+          curl -fsS -X POST "$HOOK"
