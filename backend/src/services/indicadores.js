@@ -51,7 +51,7 @@ function buildVolume(chamados) {
   };
 }
 
-function buildSla(chamados) {
+export function buildSla(chamados) {
   const finalizados = chamados.filter(isFinalizado);
 
   const temposResolucaoHoras = finalizados
@@ -270,7 +270,7 @@ function buildIndicadoresCore(chamados) {
 // "Corretiva", e "Outras áreas" nunca aparece em nenhuma (tipo fica null lá). Mesmo racional
 // já usado no filtro de tipo do painel de clientes, só que agora pra tela inteira — igual ao
 // que a página de Manutenção já faz com o próprio porTipoDetalhe.
-const TIPOS_MANUTENCAO = ["Preventiva", "Corretiva", "Rotina", "Segurança", "Outros/Não classificado"];
+export const TIPOS_MANUTENCAO = ["Preventiva", "Corretiva", "Rotina", "Segurança", "Outros/Não classificado"];
 
 export function buildIndicadores(chamados) {
   const porTipoDetalhe = {};

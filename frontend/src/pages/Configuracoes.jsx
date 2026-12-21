@@ -4,12 +4,14 @@ import ConfiguracaoStatus from "./ConfiguracaoStatus.jsx";
 import ConfiguracaoEquipamentos from "./ConfiguracaoEquipamentos.jsx";
 import ConfiguracaoFrota from "./ConfiguracaoFrota.jsx";
 import ConfiguracaoPreventivas from "./ConfiguracaoPreventivas.jsx";
+import ConfiguracaoNotificacoes from "./ConfiguracaoNotificacoes.jsx";
 
 const ABAS = [
   { value: "status", label: "Status" },
   { value: "equipamentos", label: "Equipamentos" },
   { value: "preventivas", label: "Preventivas" },
   { value: "frota", label: "Frota" },
+  { value: "notificacoes", label: "Notificações" },
 ];
 
 export default function Configuracoes() {
@@ -25,6 +27,7 @@ export default function Configuracoes() {
       {aba === "equipamentos" && <ConfiguracaoEquipamentos />}
       {aba === "preventivas" && <ConfiguracaoPreventivas />}
       {aba === "frota" && <ConfiguracaoFrota />}
+      {aba === "notificacoes" && <ConfiguracaoNotificacoes />}
     </div>
   );
 }

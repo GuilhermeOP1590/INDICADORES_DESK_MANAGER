@@ -325,3 +325,56 @@ export async function fetchFechamentoSemanalChamados(filtros) {
   const resultado = await getJson("/api/fechamento-semanal/chamados", filtros ?? {});
   return Array.isArray(resultado) ? { total: resultado.length, chamados: resultado } : resultado;
 }
+
+// Notificações por Telegram (Configurações → Notificações). As leituras desta tela NÃO usam o
+// cache de 60 s: a lista de ativações e o histórico precisam aparecer atualizados a cada visita.
+function getJsonSemCache(path, params = {}) {
+  const qs = new URLSearchParams(
+    Object.entries(params).filter(([, valor]) => valor !== undefined && valor !== null && valor !== "")
+  ).toString();
+  return buscarJson(`${path}${qs ? `?${qs}` : ""}`, path);
+}
+
+export function fetchNotificacoesDestinatarios() {
+  return getJsonSemCache("/api/notificacoes/destinatarios");
+}
+
+export async function criarDestinatarioNotificacao(dados) {
+  return enviarJson("/api/notificacoes/destinatarios", "POST", dados, "Falha ao cadastrar destinatário");
+}
+
+export async function atualizarDestinatarioNotificacao(id, dados) {
+  return enviarJson(`/api/notificacoes/destinatarios/${encodeURIComponent(id)}`, "PUT", dados, "Falha ao atualizar destinatário");
+}
+
+export async function excluirDestinatarioNotificacao(id) {
+  return enviarJson(`/api/notificacoes/destinatarios/${encodeURIComponent(id)}`, "DELETE", undefined, "Falha ao excluir destinatário");
+}
+
+// Gera um código novo e desvincula o celular atual (a pessoa precisa ativar de novo).
+export async function gerarNovoLinkNotificacao(id) {
+  return enviarJson(`/api/notificacoes/destinatarios/${encodeURIComponent(id)}/novo-codigo`, "POST", undefined, "Falha ao gerar novo link");
+}
+
+// "Verificar ativações": { ativados, naoReconhecidos, desativado?, destinatarios }.
+export async function sincronizarAtivacoesNotificacao() {
+  return enviarJson("/api/notificacoes/sincronizar", "POST", undefined, "Falha ao verificar ativações");
+}
+
+export function fetchPreviaNotificacao(id, tipo) {
+  return getJsonSemCache("/api/notificacoes/previa", { id, tipo });
+}
+
+// URL do PDF do relatório `tipo` (abertura | fechamento | semanal) que o destinatário receberia
+// agora (abre em nova aba; a autenticação básica do navegador já cobre).
+export function urlPreviaPdfNotificacao(id, tipo = "semanal") {
+  return `/api/notificacoes/previa-pdf?${new URLSearchParams({ id, tipo }).toString()}`;
+}
+
+export async function enviarTesteNotificacao(id, tipo) {
+  return enviarJson("/api/notificacoes/testar", "POST", { id, tipo }, "Falha ao enviar teste");
+}
+
+export function fetchEnviosNotificacao() {
+  return getJsonSemCache("/api/notificacoes/envios");
+}

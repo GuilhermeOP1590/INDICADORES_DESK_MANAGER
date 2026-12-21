@@ -1534,3 +1534,22 @@ tr.linha-mostrar-mais td { text-align: center; }
 .fsd-linha:hover td, .fsd-linha:focus td { background: var(--gridline); }
 .fsd-barra { display: block; height: 10px; min-width: 2px; border-radius: 3px; background: var(--series-1); }
 .fsd-topo { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+
+/* Configurações → Notificações (Telegram) */
+.notif-form h2 { margin: 0 0 8px; }
+.notif-form .filter-bar { margin-bottom: 8px; }
+.notif-checks { display: flex; flex-wrap: wrap; gap: 16px; margin: 4px 0 12px; font-size: 13px; }
+.notif-checks label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.notif-aviso-discreto { margin: 0 0 12px; }
+.state-banner.notif-ok { background: rgba(12, 163, 12, 0.08); color: var(--text-primary); border: 1px solid var(--status-good); }
+.notif-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.notif-chip { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; border: 1px solid var(--border); background: var(--page-plane); color: var(--text-secondary); white-space: nowrap; }
+.notif-chip-teste { margin-left: 6px; border-color: var(--status-warning); color: var(--text-primary); background: rgba(250, 178, 25, 0.15); }
+.notif-pendente { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.notif-bloco { display: block; }
+.notif-ultimo { font-size: 13px; margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); }
+.notif-ultimo.ok { border-color: var(--status-good); }
+.notif-ultimo.falha { border-color: var(--status-critical); color: var(--status-critical); }
+.notif-chat { background: var(--page-plane); border-radius: 12px; padding: 16px; }
+.notif-bolha { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px 12px 12px 4px; padding: 10px 14px; max-width: 520px; white-space: pre-wrap; word-break: break-word; font-size: 14px; line-height: 1.45; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }
+.notif-bolha a { color: var(--series-1); }

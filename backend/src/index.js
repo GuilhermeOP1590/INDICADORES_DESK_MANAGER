@@ -8,6 +8,7 @@ import { indicadoresRouter } from "./routes/indicadores.js";
 import { pcmRouter } from "./routes/pcm.js";
 import { carteirasRouter } from "./routes/carteiras.js";
 import { frotaRouter } from "./routes/frota.js";
+import { notificacoesRouter, criarHandlerDisparo } from "./routes/notificacoes.js";
 import { basicAuth } from "./middleware/basicAuth.js";
 import { inicializar as inicializarPrioridades } from "./services/prioridades.js";
 import { inicializar as inicializarConfiguracaoEquipamentos } from "./services/configuracaoEquipamentos.js";
@@ -17,6 +18,8 @@ import { inicializar as inicializarPcmPessoas } from "./services/pcmPessoas.js";
 import { inicializar as inicializarPcmAtribuicoes } from "./services/pcmAtribuicoes.js";
 import { inicializar as inicializarCarteiras } from "./services/carteiras.js";
 import { inicializar as inicializarFrota } from "./services/frota.js";
+import { inicializar as inicializarNotificacoes } from "./services/notificacoes.js";
+import { iniciarPollingTelegram } from "./services/telegram.js";
 import { inicializarPersistencia as inicializarPersistenciaHistorico } from "./services/historicoChamado.js";
 import { carregarChamadosEnriquecidos } from "./services/enriquecimento.js";
 
@@ -31,12 +34,18 @@ app.use(express.json());
 // enviam credenciais), então é registrada antes do app.use(basicAuth) abaixo.
 app.get("/api/health", (req, res) => res.json({ ok: true }));
 
+// Disparo agendado dos relatórios do Telegram (pg_cron + pg_net no Supabase). Também fica antes
+// do basicAuth: o pg_net não manda credenciais HTTP Basic — a rota se protege sozinha com o
+// header x-notificacoes-segredo (NOTIFICACOES_SEGREDO).
+app.post("/api/notificacoes/disparar", criarHandlerDisparo());
+
 app.use(basicAuth);
 
 app.use("/api", indicadoresRouter);
 app.use("/api", pcmRouter);
 app.use("/api", carteirasRouter);
 app.use("/api", frotaRouter);
+app.use("/api", notificacoesRouter);
 
 // Serve o build do frontend (frontend/dist) a partir do mesmo processo Express — um único
 // serviço no Render cobre API e estáticos. Se frontend/dist ainda não existir (build não
@@ -82,6 +91,7 @@ try {
     inicializarPcmAtribuicoes(),
     inicializarCarteiras(),
     inicializarFrota(),
+    inicializarNotificacoes(),
   ]);
 } catch (error) {
   console.error("Falha ao inicializar configurações a partir do Supabase:", error);
@@ -100,4 +110,8 @@ app.listen(port, () => {
   carregarChamadosEnriquecidos().catch((erro) => {
     console.error("Falha no warm-up do cache de chamados:", erro);
   });
+
+  // Ativação dos destinatários do Telegram por polling (getUpdates). Ele mesmo vira no-op sem
+  // TELEGRAM_BOT_TOKEN ou fora do Render (sem TELEGRAM_POLLING_ATIVO=true).
+  iniciarPollingTelegram();
 });
