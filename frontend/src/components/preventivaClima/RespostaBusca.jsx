@@ -1,5 +1,5 @@
 // frontend/src/components/preventivaClima/RespostaBusca.jsx
-import { dataBr, estadosDaLoja, lojaAtiva, normalizar, plural, totalMaquinas } from "../../lib/preventivaClima.js";
+import { estadosDaLoja, lojaAtiva, normalizar, plural, textoPeriodo, totalMaquinas } from "../../lib/preventivaClima.js";
 import { CartaoEstado, Link } from "./Comuns.jsx";
 import { LinhaTempo } from "./LinhaTempo.jsx";
 
@@ -11,7 +11,7 @@ function resumoCurto(ctx, loja) {
     .filter((e) => e.proxima)
     .sort((a, b) => a.proxima.localeCompare(b.proxima))[0];
   if (!proximo) return "sem data";
-  return `${dataBr(proximo.proxima)}, ${proximo.prog ? proximo.prog.resp || "não informado" : "falta definir quem atende"}`;
+  return `${textoPeriodo(proximo.proxima, proximo.fim)}, ${proximo.prog ? proximo.prog.resp || "não informado" : "falta definir quem atende"}`;
 }
 
 function NenhumaLoja({ ctx, filtros, onAbrir, onVerTodas }) {

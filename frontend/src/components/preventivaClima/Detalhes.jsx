@@ -1,7 +1,8 @@
 // frontend/src/components/preventivaClima/Detalhes.jsx
 // Janelas de leitura abertas pelo calendário e pelo mapa: um item, a lista de um dia e as remarcações.
 import {
-  NOME_TIPO, SEMANA, SITUACAO_ITEM, dataBr, diaDaSemana, diasEntre, notaDoPrazo, notasDoCiclo, textoPendencia, textoPrazo,
+  NOME_TIPO, SEMANA, SITUACAO_ITEM, dataBr, diaDaSemana, notaDoPrazo, notasDoCiclo, textoPendencia, textoPeriodo,
+  textoQuando,
 } from "../../lib/preventivaClima.js";
 import { AvisoConferir, BotoesEncerrar, Chamado, Custo, ItemCalendario, Link, Ponto, Remarcada, Responsavel, Telefone, textoConferido } from "./Comuns.jsx";
 import { Dialogo } from "./Dialogo.jsx";
@@ -13,6 +14,8 @@ function QuemAtende({ item }) {
   return <>falta definir{ultima?.resp && <div className="pvc-meta">Última vez: {ultima.resp} <Telefone tel={ultima.tel} /></div>}</>;
 }
 
+const diaComSemana = (data) => `${dataBr(data)}, ${SEMANA[diaDaSemana(data)]}`;
+
 export function DetalheItem({ ctx, item, acoes, onFechar, onVoltar }) {
   const { registro, loja, situacao } = item;
   const { abrirJanela } = acoes;
@@ -23,8 +26,15 @@ export function DetalheItem({ ctx, item, acoes, onFechar, onVoltar }) {
   const maq = registro?.maq ?? loja.maq;
 
   let botoes = null;
-  if (realizada) botoes = <button type="button" className="pvc-btn" onClick={abrir("corrigir")}>Corrigir</button>;
-  else if (situacao === "pausada") {
+  if (realizada) {
+    botoes = (
+      <>
+        <button type="button" className="pvc-btn-perigo" onClick={abrir("excluir")}>Excluir</button>
+        {!registro.ini && <button type="button" className="pvc-btn" onClick={abrir("reabrir")}>Reabrir</button>}
+        <button type="button" className="pvc-btn" onClick={abrir("corrigir")}>Corrigir</button>
+      </>
+    );
+  } else if (situacao === "pausada") {
     botoes = <button type="button" className="pvc-btn-primario" onClick={() => abrirJanela({ tipo: "reativar", lojaId: loja.id })}>Reativar loja</button>;
   } else if (registro) {
     botoes = (
@@ -49,13 +59,15 @@ export function DetalheItem({ ctx, item, acoes, onFechar, onVoltar }) {
     >
       <dl className="pvc-dados">
         <dt>Situação</dt>
-        <dd style={{ display: "flex", gap: 6, alignItems: "center" }}><Ponto situacao={situacao} />{SITUACAO_ITEM[situacao].rotulo}</dd>
-        <dt>Data</dt>
-        <dd>
-          {dataBr(item.data)}, {SEMANA[diaDaSemana(item.data)]}
+        <dd style={{ display: "flex", gap: 6, alignItems: "center" }}><Ponto situacao={situacao} />{SITUACAO_ITEM[situacao].rotulo}
           {!realizada && situacao !== "pausada" && (
-            <span className={situacao === "vencida" ? "pvc-critico" : "pvc-meta"}> ({textoPrazo(diasEntre(ctx.hoje, item.data))})</span>
+            <span className={situacao === "vencida" ? "pvc-critico" : "pvc-meta"}>({textoQuando(ctx.hoje, item.inicio, item.fim)})</span>
           )}
+        </dd>
+        {registro && <><dt>Início</dt><dd>{diaComSemana(item.inicio)}</dd></>}
+        <dt>{registro ? "Fim" : "Data"}</dt>
+        <dd>
+          {diaComSemana(item.fim)}
           {nota && <div className="pvc-critico">{nota}</div>}
         </dd>
         <dt>{realizada ? "Quem atendeu" : "Quem vai atender"}</dt>
@@ -113,7 +125,7 @@ export function Remarcacoes({ registro, onFechar, onVoltar }) {
       <ol style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 10, overflowWrap: "anywhere" }}>
         {(registro.mud ?? []).map((m, i) => (
           <li key={i}>
-            De <b>{dataBr(m.de)}</b> para <b>{dataBr(m.para)}</b>, em {dataBr(m.em)}.
+            De <b>{textoPeriodo(m.de, m.deFim)}</b> para <b>{textoPeriodo(m.para, m.paraFim)}</b>, em {dataBr(m.em)}.
             <div className="pvc-meta">Motivo: {m.motivo || "não informado"}</div>
           </li>
         ))}

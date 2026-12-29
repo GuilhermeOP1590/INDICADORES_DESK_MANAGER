@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   MESES_CURTOS, SEMANA, contarItens, dataBr, diaDaSemana, faixaDeMeses, gradeDoMes, itensDoDia, lojasPausadas,
-  lojasSemData, mesMais, mesPorExtenso, pendentesAnteriores, plural, somarDias, somarMeses,
+  lojasSemData, mesMais, mesPorExtenso, pendentesAnteriores, plural, somarDias, somarMeses, textoPeriodo,
 } from "../../lib/preventivaClima.js";
 import { ItemCalendario, Ponto, descreverItem, quemDoItem } from "./Comuns.jsx";
 
@@ -52,6 +52,7 @@ function FaixaDeMeses({ itens, inicio, mes, hoje, destacar, onMes, onInicio }) {
             `${m.aFazer} a fazer`,
             m.vencidas && plural(m.vencidas, "vencida", "vencidas"),
             m.previstas && plural(m.previstas, "prevista", "previstas"),
+            m.continuam && plural(m.continuam, "continua de outro mês", "continuam de outro mês"),
           ].filter(Boolean);
           return (
             <button
@@ -66,7 +67,7 @@ function FaixaDeMeses({ itens, inicio, mes, hoje, destacar, onMes, onInicio }) {
               {m.realizadas > 0 && <span className="pvc-f-ok">✓ {plural(m.realizadas, "feita", "feitas")}</span>}
               {m.aFazer > 0 && <span className={m.vencidas ? "pvc-f-venc" : "pvc-f-fazer"}>{m.vencidas ? "! " : ""}{m.aFazer} a fazer</span>}
               {m.previstas > 0 && <span>{plural(m.previstas, "prevista", "previstas")}</span>}
-              {!algum && <span>nada</span>}
+              {!algum && <span>{m.continuam ? plural(m.continuam, "continua", "continuam") : "nada"}</span>}
               {algum > 0 && algum === m.pausadas && <span>só pausada</span>}
             </button>
           );
@@ -130,7 +131,7 @@ function Pendentes({ ctx, itens, filtros, mes, semMaquinas, acoes, onVerNoMapa }
       <GrupoPendente titulo="Vencidas de meses anteriores" critico chips={CHIPS} lista={vencidas} onVerTodas={acoes.abrirPendentes}>
         {(item) => (
           <button key={item.chave} type="button" className="pvc-venc" onClick={() => acoes.abrirItem(item)} aria-label={`${item.loja.nome}. ${descreverItem(ctx, item)}`}>
-            <Ponto situacao="vencida" /><span>{dataBr(item.data).slice(0, 5)}</span>
+            <Ponto situacao="vencida" /><span>{textoPeriodo(item.inicio, item.fim, { curto: true })}</span>
             <span className="pvc-nome">{item.loja.nome}{item.letra && ` (${item.letra})`}</span><span className="pvc-so-largo">{quemDoItem(item)}</span>
           </button>
         )}
@@ -167,7 +168,10 @@ export function Calendario({ ctx, itens, filtros, filtrado, mes, inicio, situaca
   const tabela = useRef(null);
   const [diaFoco, setDiaFoco] = useState(null);
 
-  const doMes = useMemo(() => itens.filter((i) => i.data.startsWith(mes)), [itens, mes]);
+  // Período que atravessa o mês aparece nos dois; nos totais, conta só no mês da sua data.
+  const doMes = useMemo(() => itens.filter((i) => i.inicio.slice(0, 7) <= mes && i.fim.slice(0, 7) >= mes), [itens, mes]);
+  const contados = useMemo(() => doMes.filter((i) => i.data.startsWith(mes)), [doMes, mes]);
+  const deOutroMes = doMes.filter((i) => !i.data.startsWith(mes));
   const visiveis = useMemo(() => doMes.filter((i) => passaNaSituacao(i, situacao)), [doMes, situacao]);
 
   // `alvo` = pedido de ir a um dia ({ data }) ou só à grade ({}); objeto novo a cada pedido.
@@ -232,7 +236,7 @@ export function Calendario({ ctx, itens, filtros, filtrado, mes, inicio, situaca
           {Number(data.slice(8))}{data === hoje && <small>hoje</small>}
         </button>
         {doDia.map((item, j) => (
-          <ItemCalendario key={item.chave} ctx={ctx} item={item} extra={j >= corte} onClick={() => acoes.abrirItem(item)} />
+          <ItemCalendario key={item.chave} ctx={ctx} item={item} dia={data.endsWith("-01") ? null : data} extra={j >= corte} onClick={() => acoes.abrirItem(item)} />
         ))}
         {doDia.length > corte && (
           <button type="button" className="pvc-btn-link pvc-mais" onClick={() => acoes.abrirDia(data)} aria-label={`Ver as ${doDia.length} preventivas de ${textoDia(data)}`}>
@@ -254,7 +258,13 @@ export function Calendario({ ctx, itens, filtros, filtrado, mes, inicio, situaca
           <button type="button" className="pvc-btn" onClick={() => onMes(mesAtual, null, true)}>Hoje</button>
           <button type="button" className="pvc-btn" onClick={() => onMes(mesMais(mes, 1))} aria-label={`Próximo mês, ${mesPorExtenso(mesMais(mes, 1))}`}>{nomeCurto(mesMais(mes, 1))} →</button>
         </div>
-        <ResumoDoMes itens={doMes} situacao={situacao} onSituacao={onSituacao} />
+        <ResumoDoMes itens={contados} situacao={situacao} onSituacao={onSituacao} />
+        {deOutroMes.length > 0 && (
+          <span className="pvc-meta">
+            Mais {plural(deOutroMes.length, "que passa por este mês, já contada", "que passam por este mês, já contadas")} em{" "}
+            {[...new Set(deOutroMes.map((i) => i.data.slice(0, 7)))].sort().map((m) => mesPorExtenso(m).split(" ")[0]).join(" e ")}.
+          </span>
+        )}
       </div>
       <Pendentes ctx={ctx} itens={itens} filtros={filtros} mes={mes} semMaquinas={filtrado ? 0 : semMaquinas} acoes={acoes} onVerNoMapa={onVerNoMapa} />
       {!visiveis.length && (

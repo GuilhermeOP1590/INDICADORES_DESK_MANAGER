@@ -2,7 +2,8 @@
 // Peças pequenas usadas por mais de uma visão da Preventiva Climatização.
 import {
   NOME_TIPO, SITUACAO_ESTADO, SITUACAO_ITEM, dataBr, diasEntre, formatarReais, lojaPorId, nomesTipos, notaDoPrazo,
-  notasDoCiclo, pedeConferencia, plural, somaCusto, textoCusto, textoParcial, textoPendencia, textoPrazo, totalMaquinas,
+  notasDoCiclo, pedeConferencia, periodoBr, plural, somaCusto, textoCusto, textoParcial, textoPendencia,
+  textoPeriodo, textoQuando, totalMaquinas,
 } from "../../lib/preventivaClima.js";
 
 const DESENHOS = {
@@ -47,6 +48,16 @@ export function Link({ sobre, className = "", children, ...props }) {
       {children}
       {sobre && <span className="pvc-sr">, {sobre}</span>}
     </button>
+  );
+}
+
+// Data vinda do cadastro nunca foi programação: não há o que reabrir.
+export function AcoesRealizada({ registro, sobre, onAbrir }) {
+  const acoes = [["corrigir", "Corrigir"], ...(registro.ini ? [] : [["reabrir", "Reabrir"]]), ["excluir", "Excluir"]];
+  return (
+    <div className="pvc-links">
+      {acoes.map(([tipo, rotulo]) => <Link key={tipo} sobre={sobre} onClick={() => onAbrir({ tipo, id: registro.id })}>{rotulo}</Link>)}
+    </div>
   );
 }
 
@@ -113,7 +124,7 @@ export function Remarcada({ registro, onAbrir }) {
   if (!registro.mud?.length) return null;
   return (
     <Link onClick={() => onAbrir(registro.id)}>
-      Remarcada {plural(registro.mud.length, "vez", "vezes")}. Data original {dataBr(registro.mud[0].de)}.
+      Remarcada {plural(registro.mud.length, "vez", "vezes")}. Data original {textoPeriodo(registro.mud[0].de, registro.mud[0].deFim)}.
     </Link>
   );
 }
@@ -167,7 +178,7 @@ export function TextoPausa({ pausa }) {
 
 export function Mantidas({ registros }) {
   return registros.map((r) => (
-    <div key={r.id}>Programação mantida: <b>{dataBr(r.data)}</b>, {nomesTipos(r.tipos)}, <Responsavel registro={r} /></div>
+    <div key={r.id}>Programação mantida: <b>{periodoBr(r)}</b>, {nomesTipos(r.tipos)}, <Responsavel registro={r} /></div>
   ));
 }
 
@@ -186,7 +197,7 @@ const maiuscula = (s) => s[0].toUpperCase() + s.slice(1);
 // "Prazo venceu em dd/mm" de um estado que já tem nova data.
 export function notaPrazoDoEstado(estado, hoje) {
   if (estado.sit !== "programada") return "";
-  const nota = notaDoPrazo({ situacao: "programada", data: estado.proxima, limite: estado.limite }, hoje);
+  const nota = notaDoPrazo({ situacao: "programada", fim: estado.fim, limite: estado.limite }, hoje);
   return nota ? `${maiuscula(nota)}.` : "";
 }
 
@@ -211,8 +222,8 @@ export function CartaoEstado({ ctx, loja, estado, comTipos, onAbrir, children })
     <div className="pvc-um">
       <span className="pvc-meta">Próxima{comTipos ? `: ${nomesTipos(estado.tipos)}` : ""}</span>
       <div className="pvc-prox">
-        <span className={`pvc-prox-data ${classe}`}>{estado.proxima ? dataBr(estado.proxima) : "Sem data"}</span>
-        {estado.proxima && <span className={classe}>{textoPrazo(estado.falta)}</span>}
+        <span className={`pvc-prox-data ${classe}`}>{estado.proxima ? textoPeriodo(estado.proxima, estado.fim) : "Sem data"}</span>
+        {estado.proxima && <span className={classe}>{textoQuando(ctx.hoje, estado.proxima, estado.fim)}</span>}
         <Selo situacao={estado.sit} />
       </div>
       {nota && <p className="pvc-critico">{nota}</p>}
@@ -243,8 +254,8 @@ const textoParcialDoItem = (ctx, item) => {
 // Mesmo texto na dica do mouse e no nome acessível.
 export function descreverItem(ctx, item) {
   const { registro, situacao } = item;
-  const partes = [`${SITUACAO_ITEM[situacao].rotulo} em ${dataBr(item.data)}`, nomesTipos(item.tipos)];
-  if (!["realizada", "pausada"].includes(situacao)) partes.push(textoPrazo(diasEntre(ctx.hoje, item.data)));
+  const partes = [`${SITUACAO_ITEM[situacao].rotulo} ${item.fim > item.inicio ? "de" : "em"} ${textoPeriodo(item.inicio, item.fim)}`, nomesTipos(item.tipos)];
+  if (!["realizada", "pausada"].includes(situacao)) partes.push(textoQuando(ctx.hoje, item.inicio, item.fim));
   const nota = notaDoPrazo(item, ctx.hoje);
   if (nota) partes.push(nota);
   const parcial = textoParcialDoItem(ctx, item);
@@ -254,8 +265,18 @@ export function descreverItem(ctx, item) {
   return partes.join(". ");
 }
 
-export function ItemCalendario({ ctx, item, extra = false, comData = false, onClick }) {
-  const parcial = textoParcialDoItem(ctx, item);
+// Segunda linha em diante do cartão. `dia`: célula do calendário em que ele está; do segundo dia em
+// diante, basta dizer onde está no período.
+function LinhasDoItem({ item, comData, dia }) {
+  const { inicio, fim, situacao } = item;
+  const periodo = textoPeriodo(inicio, fim, { curto: !comData });
+  if (fim === inicio) return <span>{(comData || situacao !== "projecao") && `${periodo}, `}{quemDoItem(item)}</span>;
+  if (dia > inicio) return <span>dia {diasEntre(inicio, dia) + 1} de {diasEntre(inicio, fim) + 1}, até {dataBr(fim).slice(0, 5)}</span>;
+  return <><span>{periodo}</span><span>{quemDoItem(item)}</span></>;
+}
+
+export function ItemCalendario({ ctx, item, extra = false, comData = false, dia = null, onClick }) {
+  const parcial = dia > item.inicio ? "" : textoParcialDoItem(ctx, item);
   return (
     <button
       type="button"
@@ -267,7 +288,7 @@ export function ItemCalendario({ ctx, item, extra = false, comData = false, onCl
       <Icone situacao={item.situacao} />
       <span className="pvc-item-texto">
         <b>{item.loja.nome}{item.letra && ` (${item.letra})`}</b>
-        <span>{comData && `${dataBr(item.data)}, `}{quemDoItem(item)}</span>
+        <LinhasDoItem item={item} comData={comData} dia={dia} />
         {item.situacao === "pausada" && <span>Loja pausada</span>}
         {parcial && <span><strong>{parcial}</strong></span>}
       </span>

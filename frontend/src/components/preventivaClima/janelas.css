@@ -74,6 +74,8 @@
 .pvc-j-previa { border: 2px solid var(--pvc-link); border-radius: 10px; padding: 12px 14px; line-height: 1.6; }
 .pvc-j-corpo > .pvc-j-previa { margin-top: 12px; }
 .pvc-j-grande { font-size: 20px; font-variant-numeric: tabular-nums; }
+.pvc-j-perde { margin-top: 8px; }
+.pvc-j-perde ul { margin: 2px 0 0; padding-left: 18px; }
 .pvc-j-avisos { margin: 0; padding: 6px 10px; font-size: 12px; font-weight: 600; list-style: none; }
 .pvc-j-raiz ul.pvc-j-avisos { display: grid; gap: 3px; }
 .pvc-j-avisos li { display: flex; gap: 6px; align-items: flex-start; }

@@ -1,18 +1,26 @@
 // Nova programação, editar, remarcar e cancelar.
 import {
   NOME_TIPO, SEMANA, TIPOS, abertasDaLoja, cancelarProgramacao, criarProgramacao, dataBr, dataValida, diaDaSemana, diasEntre,
-  editarProgramacao, feriado, limiteMaquinas, lojaAtiva, lojaPorId, nomesTipos, plural, remarcarProgramacao,
+  editarProgramacao, feriado, fimSugerido, limiteMaquinas, lojaAtiva, lojaPorId, nomesTipos, periodo, periodoBr, plural, remarcarProgramacao,
   responsavelSugerido, sugestaoProgramacao, telefoneConhecido, telefoneParaNome, textoParcial, textoPendencia, textoPrazo, tiposDaLoja,
 } from "../../lib/preventivaClima.js";
 import {
-  AvisosDaData, CampoChamado, CampoData, CampoObs, CampoTexto, Campo, CamposPessoa, Custos, Erro, JanelaVazia, Moldura,
-  Obrigatorio, Quantidade, atributos, baseCustos, invalido, lerCustos, useFormulario, useRegistro,
+  AvisosDaData, Campo, CampoChamado, CampoObs, CampoTexto, CamposPeriodo, CamposPessoa, Custos, Erro, JanelaVazia,
+  Moldura, Obrigatorio, Quantidade, atributos, baseCustos, invalido, lerCustos, useFormulario, useRegistro,
 } from "./JanelaBase.jsx";
 
 export const FECHADA_FORA = "Esta programação não está mais aberta: foi concluída ou cancelada em outra tela.";
 const SEM_REGISTRO = "Programação não encontrada. Ela pode ter sido cancelada. Atualize a tela.";
 const porNome = (a, b) => a.nome.localeCompare(b.nome, "pt-BR", { numeric: true });
 const naoAberta = ({ registro, existe }) => (!existe || registro.status !== "programada" ? FECHADA_FORA : "");
+
+// `depois`: janela que esperava esta (reabrir uma preventiva impedida por esta programação).
+const voltarPara = ({ janela, onAbrir }) => (janela.depois ? () => onAbrir(janela.depois) : undefined);
+
+const UM_DIA = "Se for um dia só, deixe igual ao início.";
+// Programação que já começou: o calendário do campo precisa alcançar o início dela.
+const inicioMinimo = (ctx, registro) => (registro && registro.data < ctx.hoje ? registro.data : ctx.hoje);
+const mudouPeriodo = (f, registro) => f.valor("data") !== registro.data || (f.valor("fim") || f.valor("data")) !== periodo(registro).fim;
 
 const tiposMarcados = (f) => TIPOS.filter((t) => f.valor(`tipo-${t}`) === true);
 
@@ -32,6 +40,7 @@ function baseNova(ctx, janela, d) {
   const ultimo = loja && tipos.length ? responsavelSugerido(ctx, lojaId, tipos) : null;
   if (loja) for (const t of TIPOS) base[`maq-${t}`] = String(limiteMaquinas(ctx, { lojaId, tipo: t }).maximo);
   base.data = janela.data || (loja && sugestaoProgramacao(ctx, lojaId, tipos)?.data) || "";
+  base.fim = fimSugerido(null, d.data ?? base.data);
   base.resp = ultimo?.resp ?? "";
   base.tel = telefoneConhecido(ctx, d.resp ?? base.resp) || ("resp" in d ? "" : ultimo?.tel ?? "");
   return base;
@@ -46,7 +55,7 @@ function baseEditar(ctx, registro, d) {
       return [`maq-${t}`, String(pend ? maximo : registro.maq[t] ?? maximo)];
     })),
     ...baseCustos(registro.custo, registro.tipos),
-    data: registro.data, resp: registro.resp, chamado: registro.chamado, obs: registro.obs,
+    data: registro.data, fim: fimSugerido(registro, d.data ?? registro.data), resp: registro.resp, chamado: registro.chamado, obs: registro.obs,
     tel: telefoneParaNome(ctx, d.resp ?? registro.resp, registro),
   };
 }
@@ -62,7 +71,7 @@ function Equipamento({ f, loja, tipo, registro }) {
   if (!marcado && outra) {
     return (
       <div className="pvc-j-equip pvc-j-equip-fora">
-        <span>{nome}: já programado para {dataBr(outra.data)}.</span>
+        <span>{nome}: já programado para {periodoBr(outra)}.</span>
         <button type="button" className="pvc-btn-link" onClick={() => f.trocarPara({ tipo: "editar", id: outra.id })}>Editar essa programação</button>
       </div>
     );
@@ -87,9 +96,13 @@ function OrigemDaData({ f, lojaId, tipos, nova }) {
   const s = sugestaoProgramacao(ctx, lojaId, tipos);
   if (!s) return null;
   const data = f.valor("data");
+  function usarSugerida() {
+    f.setDigitado(({ fim: _fim, ...d }) => ({ ...d, data: s.data }));
+    ["data", "fim"].forEach(f.limparErro);
+  }
   const semHistorico = s.estados.some((e) => !e.ultima && !e.pend);
   const passou = s.limite && s.limite < ctx.hoje;
-  const depois = s.limite && !passou && dataValida(data) && data > s.limite;
+  const depois = s.limite && !passou && dataValida(data) && (f.valor("fim") || data) > s.limite;
   const motivoAjuste = s.limite && (feriado(s.limite) ? `feriado (${feriado(s.limite)})` : SEMANA[diaDaSemana(s.limite)]);
   return (
     <div className={`pvc-j-origem pvc-j-largo${passou || depois ? " pvc-j-origem-alerta" : ""}`}>
@@ -112,7 +125,7 @@ function OrigemDaData({ f, lojaId, tipos, nova }) {
         <div>O prazo {dataBr(s.limite)} cai em {motivoAjuste}. Sugestão: {s.data < s.limite ? "dia útil anterior" : "próximo dia útil"}, <b>{dataBr(s.data)}</b>.</div>
       )}
       {s.data && data !== s.data && (
-        <button type="button" className="pvc-btn-link" onClick={() => f.mudar("data", s.data)}>Usar {dataBr(s.data)}</button>
+        <button type="button" className="pvc-btn-link" onClick={usarSugerida}>Usar {dataBr(s.data)}</button>
       )}
     </div>
   );
@@ -133,7 +146,7 @@ function FormProgramacao({ busca, ...props }) {
   const loja = lojaPorId(ctx, lojaId);
   const tipos = tiposMarcados(f);
   const lojas = ctx.lojas.filter((l) => lojaAtiva(l) || l === loja).sort(porNome);
-  const mudouData = registro && f.valor("data") !== registro.data;
+  const mudouData = registro && mudouPeriodo(f, registro);
   const ultimo = !registro && loja && !("resp" in f.digitado) ? responsavelSugerido(ctx, lojaId, tipos) : null;
 
   function trocarLoja(id) {
@@ -145,11 +158,11 @@ function FormProgramacao({ busca, ...props }) {
   function enviar() {
     const dados = {
       lojaId, tipos, maq: Object.fromEntries(tipos.map((t) => [t, f.valor(`maq-${t}`)])), custo: lerCustos(f, tipos),
-      ...Object.fromEntries(["data", "resp", "tel", "chamado", "obs"].map((c) => [c, f.valor(c)])),
+      ...Object.fromEntries(["data", "fim", "resp", "tel", "chamado", "obs"].map((c) => [c, f.valor(c)])),
     };
     f.enviar(registro
       ? editarProgramacao(ctx, registro.id, { ...dados, motivo: f.valor("motivo") })
-      : criarProgramacao(ctx, dados, { novoId: f.novoId() }));
+      : criarProgramacao(ctx, dados, { novoId: f.novoId() }), voltarPara(props));
   }
 
   return (
@@ -157,12 +170,12 @@ function FormProgramacao({ busca, ...props }) {
       f={f} titulo={registro ? "Editar programação" : "Nova programação"} onEnviar={enviar}
       acao={registro ? "Salvar alterações" : "Salvar programação"} bloqueio={busca && naoAberta(busca)}
       rodape={registro
-        ? <button type="button" className="pvc-btn pvc-btn-perigo" disabled={f.ocupado} onClick={() => f.trocarPara({ tipo: "cancelar", id: registro.id })}>Cancelar programação</button>
+        ? <button type="button" className="pvc-btn pvc-btn-perigo" disabled={f.ocupado} onClick={() => f.trocarPara({ tipo: "cancelar", id: registro.id, depois: janela.depois })}>Cancelar programação</button>
         : <Obrigatorio />}
       cancelar={registro ? "Fechar" : "Cancelar"}
     >
       <div className="pvc-j-grade">
-        {registro ? <div className="pvc-j-largo"><LinhaDaLoja loja={loja}>Programada para {dataBr(registro.data)}.</LinhaDaLoja></div> : (
+        {registro ? <div className="pvc-j-largo"><LinhaDaLoja loja={loja}>Programada para {periodoBr(registro)}.</LinhaDaLoja></div> : (
           <Campo
             f={f} campo="loja" rotulo="Loja" obrig largo
             dica={!loja && <>Não achou a loja? <button type="button" className="pvc-btn-link" onClick={() => f.trocarPara({ tipo: "cadastro" })}>Abrir cadastro de lojas</button></>}
@@ -190,11 +203,11 @@ function FormProgramacao({ busca, ...props }) {
           <Erro f={f} campo="tipos" />
         </fieldset>
         {loja && <OrigemDaData f={f} lojaId={lojaId} tipos={tipos} nova={!registro} />}
-        <CampoData
-          f={f} rotulo="Data programada" obrig min={ctx.hoje}
-          depois={<AvisosDaData f={f} data={f.valor("data")} resp={f.valor("resp")} lojaId={lojaId} limite={sugestaoProgramacao(ctx, lojaId, tipos)?.limite} />}
+        <CamposPeriodo
+          f={f} min={inicioMinimo(ctx, registro)} dicas={{ fim: UM_DIA }}
+          depois={<AvisosDaData f={f} data={f.valor("data")} fim={f.valor("fim")} resp={f.valor("resp")} lojaId={lojaId} limite={sugestaoProgramacao(ctx, lojaId, tipos)?.limite} />}
         />
-        <CampoChamado f={f} lojaId={lojaId} registroId={registro?.id} dica="Pode ser vinculado depois." />
+        <CampoChamado f={f} lojaId={lojaId} registroId={registro?.id} largo dica="Pode ser vinculado depois." />
         {mudouData && <CampoTexto f={f} campo="motivo" rotulo="Motivo da mudança de data" opcional largo maxLength={500} />}
         <CamposPessoa f={f} obrig dicaResp={ultimo ? `Mesmo da última, em ${dataBr(ultimo.data)}. Pode trocar.` : undefined} />
         <Custos f={f} tipos={tipos} titulo="Custo estimado (R$)" dica="Pode informar na conclusão. Em branco fica como não informado." />
@@ -213,21 +226,21 @@ export function JanelaRemarcar(props) {
 function FormRemarcar({ busca, ...props }) {
   const { ctx } = props;
   const { registro } = busca;
-  const f = useFormulario(props);
+  const f = useFormulario(props, (d) => ({ data: registro.data, fim: fimSugerido(registro, d.data ?? registro.data) }));
   const s = sugestaoProgramacao(ctx, registro.lojaId, registro.tipos);
   return (
     <Moldura
       f={f} titulo="Remarcar preventiva" largura={560} foco="input" acao="Remarcar" bloqueio={naoAberta(busca)} rodape={<Obrigatorio />}
-      onEnviar={() => f.enviar(remarcarProgramacao(ctx, registro.id, { data: f.valor("data"), motivo: f.valor("motivo") }))}
+      onEnviar={() => f.enviar(remarcarProgramacao(ctx, registro.id, { data: f.valor("data"), fim: f.valor("fim"), motivo: f.valor("motivo") }))}
     >
       <LinhaDaLoja loja={lojaPorId(ctx, registro.lojaId)}>
-        {nomesTipos(registro.tipos)}, programada para <b>{dataBr(registro.data)}</b> com {registro.resp}.
+        {nomesTipos(registro.tipos)}, programada para <b>{periodoBr(registro)}</b> com {registro.resp}.
         {s?.limite && ` Prazo: ${dataBr(s.limite)}.`}
       </LinhaDaLoja>
       <div className="pvc-j-grade">
-        <CampoData
-          f={f} rotulo="Nova data" obrig min={ctx.hoje} largo
-          depois={<AvisosDaData f={f} data={f.valor("data")} resp={registro.resp} lojaId={registro.lojaId} limite={s?.limite} />}
+        <CamposPeriodo
+          f={f} rotulos={["Novo início", "Novo fim"]} min={inicioMinimo(ctx, registro)} dicas={{ fim: "Acompanha o início. Mude só ele se a data de início não mudou." }}
+          depois={mudouPeriodo(f, registro) && <AvisosDaData f={f} data={f.valor("data")} fim={f.valor("fim")} resp={registro.resp} lojaId={registro.lojaId} limite={s?.limite} />}
         />
         <CampoTexto f={f} campo="motivo" rotulo="Motivo da mudança" opcional largo maxLength={500} />
       </div>
@@ -245,9 +258,9 @@ export function JanelaCancelar(props) {
   return (
     <Moldura
       f={f} titulo="Cancelar programação" largura={520} acao="Cancelar programação" perigo cancelar="Manter" bloqueio={naoAberta(busca)}
-      onEnviar={() => f.enviar(cancelarProgramacao(ctx, registro.id))}
+      onEnviar={() => f.enviar(cancelarProgramacao(ctx, registro.id), voltarPara(props))}
     >
-      <LinhaDaLoja loja={lojaPorId(ctx, registro.lojaId)}>{nomesTipos(registro.tipos)}, {dataBr(registro.data)}, {registro.resp}.</LinhaDaLoja>
+      <LinhaDaLoja loja={lojaPorId(ctx, registro.lojaId)}>{nomesTipos(registro.tipos)}, {periodoBr(registro)}, {registro.resp}.</LinhaDaLoja>
       <p className="pvc-j-texto">
         A data sai do calendário. {pendencia ? `O restante continua pendente: ${pendencia}.` : "A loja volta para a data prevista, sem programação."}
       </p>

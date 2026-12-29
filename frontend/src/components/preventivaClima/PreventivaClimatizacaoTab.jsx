@@ -27,7 +27,8 @@ const SEM_PERIODO = { de: "", ate: "" };
 const COMO_LER = [
   ["Próxima data", "é a data programada. Sem programação, é a última realizada mais a periodicidade do tipo."],
   ["A programar", "tem prazo calculado, mas ninguém marcou a data. Previstas são os ciclos seguintes, até 12 meses à frente, e não contam em “a fazer”."],
-  ["Vencida", "o prazo ou a data programada passou sem conclusão. Com nova data marcada, conta só na data nova."],
+  ["Período", "a preventiva de vários dias aparece do início ao fim e conta uma vez só. A próxima conta a partir do fim."],
+  ["Vencida", "o prazo ou o último dia programado passou sem conclusão. Com nova data marcada, conta só na data nova."],
   ["Chamado fechado no Desk", "não conclui a preventiva. O sistema avisa e uma pessoa confere."],
   ["Parcial", "parte das máquinas foi feita. O restante continua pendente até ser feito ou encerrado com motivo."],
   ["Loja pausada", "mantém o histórico e sai das vencidas, dos alertas e das previsões até ser reativada."],

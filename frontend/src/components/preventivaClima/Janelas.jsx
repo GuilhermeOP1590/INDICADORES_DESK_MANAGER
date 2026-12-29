@@ -1,11 +1,13 @@
 // Janelas (formulários) da Preventiva Climatização. A tela diz qual abrir em `janela`:
-//   "nova" {lojaId?, tipos?, data?} | "editar" | "remarcar" | "cancelar" | "concluir" | "corrigir" |
+//   "nova" {lojaId?, tipos?, data?} | "editar" | "remarcar" | "cancelar" | "concluir" | "corrigir" | "reabrir" | "excluir" |
 //   "conferir" | "chamado" {id} | "registrar" {lojaId?} | "lote" {} | "cadastro" {lojaId?} |
 //   "encerrar" {lojaId, maquina: "C" | "A"} | "pausar" {lojaId} | "reativar" {lojaId} | "dias" {}
+//   "editar" e "cancelar" aceitam `depois`: a janela que abre ao salvar.
 import { useEffect, useRef } from "react";
 import { JanelaCadastro } from "./JanelaCadastro.jsx";
 import { JanelaChamado, JanelaConferir } from "./JanelaChamado.jsx";
 import { JanelaConclusao } from "./JanelaConclusao.jsx";
+import { JanelaExcluir, JanelaReabrir } from "./JanelaDesfazer.jsx";
 import { JanelaDias } from "./JanelaDias.jsx";
 import { JanelaEncerrar, JanelaPausar, JanelaReativar } from "./JanelaLoja.jsx";
 import { JanelaLote } from "./JanelaLote.jsx";
@@ -20,6 +22,8 @@ const JANELAS = {
   concluir: JanelaConclusao,
   corrigir: JanelaConclusao,
   registrar: JanelaConclusao,
+  reabrir: JanelaReabrir,
+  excluir: JanelaExcluir,
   conferir: JanelaConferir,
   chamado: JanelaChamado,
   lote: JanelaLote,

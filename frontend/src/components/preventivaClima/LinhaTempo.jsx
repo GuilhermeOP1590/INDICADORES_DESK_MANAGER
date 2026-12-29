@@ -1,5 +1,5 @@
 // frontend/src/components/preventivaClima/LinhaTempo.jsx
-import { SITUACAO_ITEM, dataBr, linhaDoTempo, mesPorExtenso } from "../../lib/preventivaClima.js";
+import { SITUACAO_ITEM, linhaDoTempo, mesPorExtenso, textoPeriodo } from "../../lib/preventivaClima.js";
 import { Ponto, quemDoItem } from "./Comuns.jsx";
 
 // Passado, hoje e futuro da loja. Clicar numa data leva ao mês no calendário.
@@ -9,20 +9,20 @@ export function LinhaTempo({ ctx, lojaId, onData, onRemarcacoes }) {
   const entrada = (e) => {
     if (e.classe === "remarcacao") {
       return (
-        <li key={`${e.registroId}-${e.data}-${e.para}-${e.em}`} className="pvc-clara">
+        <li key={`${e.registroId}-${e.data}-${e.deFim}-${e.para}-${e.paraFim}-${e.em}`} className="pvc-clara">
           <button type="button" onClick={() => onRemarcacoes(e.registroId)}>
-            <span><s>{dataBr(e.data)}</s><br />remarcada para {dataBr(e.para).slice(0, 5)}</span>
+            <span><s>{textoPeriodo(e.data, e.deFim)}</s><br />remarcada para {textoPeriodo(e.para, e.paraFim, { curto: true })}</span>
           </button>
         </li>
       );
     }
     const { item } = e;
-    const rotulo = `${SITUACAO_ITEM[item.situacao].rotulo} em ${dataBr(item.data)}, ${quemDoItem(item)}. Ir para ${mesPorExtenso(item.data.slice(0, 7))}`;
+    const rotulo = `${SITUACAO_ITEM[item.situacao].rotulo} em ${textoPeriodo(item.inicio, item.fim)}, ${quemDoItem(item)}. Ir para ${mesPorExtenso(item.data.slice(0, 7))}`;
     return (
       <li key={item.chave} className={item.situacao === "projecao" ? "pvc-clara" : ""}>
         <button type="button" onClick={() => onData(item.data)} aria-label={rotulo}>
           <Ponto situacao={item.situacao} />
-          <span><b>{dataBr(item.data)}{item.letra && ` (${item.letra})`}</b>{quemDoItem(item)}</span>
+          <span><b>{textoPeriodo(item.inicio, item.fim)}{item.letra && ` (${item.letra})`}</b>{quemDoItem(item)}</span>
         </button>
       </li>
     );

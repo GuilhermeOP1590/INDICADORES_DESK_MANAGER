@@ -2,16 +2,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { exportarLinhas } from "../../lib/exportExcel.js";
 import {
-  NOME_TIPO, anosHistorico, dataBr, filtrarHistorico, formatarReais, lojaPorId, nomesTipos, notasDoCiclo, periodoHistorico,
-  somaCusto, totaisHistorico, plural,
+  NOME_TIPO, anosHistorico, dataBr, filtrarHistorico, formatarReais, lojaPorId, nomesTipos, notasDoCiclo, periodo,
+  periodoBr, periodoHistorico, plural, somaCusto, totaisHistorico,
 } from "../../lib/preventivaClima.js";
-import { Chamado, Custo, Link, Maquinas, Remarcada, Responsavel, Vazio } from "./Comuns.jsx";
+import { AcoesRealizada, Chamado, Custo, Link, Maquinas, Remarcada, Responsavel, Vazio } from "./Comuns.jsx";
 
 const POR_VEZ = 100;
 const COLUNAS = ["Data", "Loja", "Equipamento", "Responsável", "Máquinas", "Chamado", "Custo", "Ações"];
 
 const COLUNAS_EXCEL = [
-  ["data", "Data"], ["loja", "Loja"], ["uf", "UF"], ["equipamento", "Equipamento"], ["maqC", "Climatizadores feitos"],
+  ["inicio", "Início"], ["fim", "Fim"], ["loja", "Loja"], ["uf", "UF"], ["equipamento", "Equipamento"], ["maqC", "Climatizadores feitos"],
   ["maqA", "Ar-condicionado feitos"], ["resp", "Responsável"], ["tel", "Telefone"], ["chamado", "Chamado"],
   ["mo", "Mão de obra (R$)"], ["mat", "Material (R$)"], ["total", "Total (R$)"], ["custo", "Situação do custo"],
   ["andamento", "Andamento"], ["obs", "Observação"],
@@ -23,7 +23,7 @@ function linhaExcel(ctx, { registro, loja }, tipo) {
   // Em branco quando não foi informado: zero quer dizer "sem custo".
   const valor = (chave) => (tipos.some((t) => (registro.custo?.[t]?.[chave] ?? null) !== null) ? soma[chave] : "");
   return {
-    data: dataBr(registro.data), loja: loja.nome, uf: loja.uf, equipamento: nomesTipos(tipos),
+    inicio: dataBr(periodo(registro).inicio), fim: dataBr(periodo(registro).fim), loja: loja.nome, uf: loja.uf, equipamento: nomesTipos(tipos),
     maqC: tipos.includes("C") ? registro.maq.C : "", maqA: tipos.includes("A") ? registro.maq.A : "",
     resp: registro.resp || "não informado", tel: registro.tel, chamado: registro.chamado,
     mo: valor("mo"), mat: valor("mat"), total: soma.nada ? "" : soma.total,
@@ -34,13 +34,13 @@ function linhaExcel(ctx, { registro, loja }, tipo) {
 
 function Linha({ ctx, linha, tipo, acoes }) {
   const { registro, loja } = linha;
-  const quem = `${loja.nome}, ${dataBr(registro.data)}`;
+  const quem = `${loja.nome}, ${periodoBr(registro)}`;
   const notas = notasDoCiclo(ctx, registro).join(" ");
   const temNota = !!(notas || registro.obs || registro.mud?.length);
   return (
     <tbody>
       <tr className={temNota ? "pvc-segue" : ""}>
-        <td data-r="Data"><b className="pvc-nb">{dataBr(registro.data)}</b></td>
+        <td data-r="Data"><b className="pvc-nb">{periodoBr(registro)}</b></td>
         <td data-r="Loja">
           {lojaPorId(ctx, loja.id)
             ? <Link className="pvc-btn-loja" onClick={() => acoes.abrirFicha(loja.id)}>{loja.nome}</Link>
@@ -51,7 +51,7 @@ function Linha({ ctx, linha, tipo, acoes }) {
         <td data-r="Máquinas"><Maquinas registro={registro} /></td>
         <td data-r="Chamado"><Chamado registro={registro} sobre={quem} onAbrir={acoes.abrirJanela} /></td>
         <td data-r="Custo" className="pvc-num"><Custo registro={registro} tipos={tipo ? [tipo] : undefined} /></td>
-        <td data-r="Ações"><Link sobre={quem} onClick={() => acoes.abrirJanela({ tipo: "corrigir", id: registro.id })}>Corrigir</Link></td>
+        <td data-r="Ações" className="pvc-cheio"><AcoesRealizada registro={registro} sobre={quem} onAbrir={acoes.abrirJanela} /></td>
       </tr>
       {temNota && (
         <tr className="pvc-nota">
@@ -68,11 +68,10 @@ function Linha({ ctx, linha, tipo, acoes }) {
   );
 }
 
-export function Historico({ ctx, filtros, periodo, acoes, onPeriodo, onLimpar }) {
+export function Historico({ ctx, filtros, periodo: { de, ate }, acoes, onPeriodo, onLimpar }) {
   const [limite, setLimite] = useState(POR_VEZ);
   const [exportando, setExportando] = useState(false);
   const [erroExcel, setErroExcel] = useState("");
-  const { de, ate } = periodo;
   const { tipo } = filtros;
   const linhas = useMemo(() => filtrarHistorico(ctx, { ...filtros, de, ate }), [ctx, filtros, de, ate]);
   const totais = totaisHistorico(linhas, tipo);

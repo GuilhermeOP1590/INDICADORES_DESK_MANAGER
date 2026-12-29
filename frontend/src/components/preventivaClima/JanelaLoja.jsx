@@ -1,7 +1,8 @@
 // Encerrar o restante de uma parcial, pausar e reativar loja.
 import {
-  NOME_TIPO, abertasDaLoja, aplicarSalvos, ciclo, dataBr, encerrarRestante, estadoSemData, estadosDaLoja, lojaPorId, nomesTipos,
-  pausarLoja, plural, proximoDiaUtil, reativarLoja, responsavelSugerido, telefoneConhecido, textoParcial, textoPrazo,
+  NOME_TIPO, abertasDaLoja, aplicarSalvos, ciclo, dataBr, encerrarRestante, estadoSemData, estadosDaLoja,
+  lojaPorId, nomesTipos, pausarLoja, periodoBr, plural, proximoDiaUtil, reativarLoja, responsavelSugerido,
+  telefoneConhecido, textoParcial, textoPeriodo, textoQuando,
 } from "../../lib/preventivaClima.js";
 import {
   AvisosDaData, CampoData, CampoTexto, CamposPessoa, Erro, JanelaVazia, Moldura, Obrigatorio, invalido, useFormulario,
@@ -33,7 +34,7 @@ export function JanelaEncerrar(props) {
           Próxima: <strong>{dataBr(previa.proxima)}</strong>, contada da última visita, {dataBr(pend.reg.data)}.
           {depois && (
             <div className="pvc-dica">
-              A programação de {dataBr(aberta.data)} {depois.status === "cancelada" ? "sai do calendário" : `continua para ${nomesTipos(depois.tipos).toLowerCase()}`}.
+              A programação de {periodoBr(aberta)} {depois.status === "cancelada" ? "sai do calendário" : `continua para ${nomesTipos(depois.tipos).toLowerCase()}`}.
             </div>
           )}
         </div>
@@ -67,7 +68,7 @@ export function JanelaPausar(props) {
             <legend>
               O que fazer com {abertas.length === 1 ? "a programação aberta" : `as ${abertas.length} programações abertas`}?<span className="pvc-j-obrig" aria-hidden="true"> *</span>
             </legend>
-            {abertas.map((r) => <p className="pvc-dica" key={r.id}>{dataBr(r.data)}, {nomesTipos(r.tipos)}, {r.resp}</p>)}
+            {abertas.map((r) => <p className="pvc-dica" key={r.id}>{periodoBr(r)}, {nomesTipos(r.tipos)}, {r.resp}</p>)}
             {opcao("manter", "Manter, a data continua no calendário como pausada")}
             {opcao("cancelar", "Cancelar, a data sai do calendário")}
             <Erro f={f} campo="programacoes" />
@@ -122,7 +123,7 @@ export function JanelaReativar(props) {
       <ul className="pvc-j-lista">
         {estados.map((e) => (
           <li key={e.tipos.join("")}>
-            <b>{nomesTipos(e.tipos)}</b>: {e.proxima ? `${e.prog ? "programada para" : "prazo em"} ${dataBr(e.proxima)}, ${textoPrazo(e.falta)}` : "sem data"}.
+            <b>{nomesTipos(e.tipos)}</b>: {e.proxima ? `${e.prog ? "programada para" : "prazo em"} ${textoPeriodo(e.proxima, e.fim)}, ${textoQuando(ctx.hoje, e.proxima, e.fim)}` : "sem data"}.
           </li>
         ))}
       </ul>

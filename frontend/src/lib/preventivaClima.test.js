@@ -888,8 +888,308 @@ test("backend real em memória aceita os corpos de todas as operações", async 
   await executar("reativar com data", (c) => pvc.reativarLoja(c, "3", { data: "2027-01-11", resp: "Ana", tel: TEL }));
   await executar("cancelar", (c) => pvc.cancelarProgramacao(c, da("2")));
 
+  // desfazer: a loja 1 volta exatamente ao que era antes de cada conclusão
+  await executar("fechar o ciclo", (c) => pvc.registrarFeita(c, { lojaId: "1", data: "2026-12-23", maq: { C: 1 } }));
+  await executar("programar os dois", (c) => pvc.criarProgramacao(c, nova({ custo: { C: { mo: "100", mat: "" } } })));
+  const planejada = abertas(ctx, "1")[0];
+  await executar("concluir por engano", (c) => pvc.concluirProgramacao(c, planejada.id, { data: HOJE, maq: { C: 2, A: 0 }, custo: { C: { mo: "900" } } }));
+  assert.equal(abertas(ctx, "1").length, 1);
+  await executar("corrigir a errada", (c) => pvc.corrigirRealizada(c, planejada.id, { maq: { C: 3 } }));
+  await executar("reabrir", (c) => pvc.reabrirRealizada(c, planejada.id));
+  assert.equal(abertas(ctx, "1").length, 1);
+  const { versao: _v1, atualizadoEm: _a1, ...voltou } = abertas(ctx, "1")[0];
+  const { versao: _v2, atualizadoEm: _a2, ...eraAssim } = planejada;
+  assert.deepEqual(voltou, eraAssim);
+  await executar("concluir de novo", (c) => pvc.concluirProgramacao(c, planejada.id, { data: HOJE, maq: planejada.maq }));
+  await executar("excluir", (c) => pvc.excluirRealizada(c, planejada.id));
+  assert.equal(abertas(ctx, "1").length, 0);
+
   // versão velha: 409, como a tela espera
   const velho = pvc.cancelarProgramacao(ctx, da("3")).corpo;
   await servico.salvar(velho);
   await assert.rejects(servico.salvar(velho), (erro) => erro.status === 409);
+});
+
+/* ───────────── reabrir e excluir ───────────── */
+
+test("reabrir: a próxima volta a contar da anterior e a data original retorna, mesmo vencida", () => {
+  const antiga = feita(1, "C", "2026-10-01");
+  const prog = aberta(1, "C", "2026-12-20", { maq: { C: 4 } });
+  const ctx = contexto([loja(1, { maq: { C: 6, A: 0 } })], [antiga, prog]);
+  const concluida = gravar(ctx, pvc.concluirProgramacao(ctx, prog.id, { data: HOJE, maq: { C: 4 } }, ids()));
+  // no banco, o restante já teria versão
+  const feitaErrada = congelar({ ...concluida, registros: concluida.registros.map((r) => ({ ...r, versao: r.versao + 1 })) });
+  assert.equal(abertas(feitaErrada).length, 1); // restante de 2
+  const depois = gravar(feitaErrada, pvc.reabrirRealizada(feitaErrada, prog.id));
+  assert.equal(abertas(depois).length, 1);
+  assert.deepEqual([abertas(depois)[0].id, abertas(depois)[0].data, abertas(depois)[0].maq], [prog.id, "2026-12-20", { C: 4 }]);
+  assert.equal(pvc.ciclo(depois, "1", "C").ultima.id, antiga.id);
+  assert.equal(pvc.filtrarHistorico(depois).length, 1);
+
+  const outraData = pvc.reabrirRealizada(feitaErrada, prog.id, { data: "2027-01-05" });
+  assert.deepEqual(outraData.registro.mud, [{ de: "2026-12-20", para: "2027-01-05", em: HOJE, motivo: "Reaberta" }]);
+  assert.deepEqual(campos(pvc.reabrirRealizada(feitaErrada, prog.id, { data: "2026-12-01" })), ["data"]);
+});
+
+test("reabrir registro antigo, sem a data original: exige data, responsável e telefone", () => {
+  const antiga = feita(1, "CA", "2026-12-20", { resp: "", tel: "" });
+  const ctx = contexto([loja(1)], [antiga]);
+  assert.deepEqual(campos(pvc.reabrirRealizada(ctx, antiga.id)), ["data", "resp", "tel"]);
+  const depois = gravar(ctx, pvc.reabrirRealizada(ctx, antiga.id, { data: "2027-01-05", resp: "Ana", tel: TEL }));
+  assert.equal(abertas(depois)[0].mud, undefined);
+});
+
+const gravado = (ctx) => congelar({ ...ctx, registros: ctx.registros.map((r) => ({ ...r, versao: r.versao + 1 })) });
+
+test("reabrir: o que foi trocado na conclusão não impede de juntar, e volta o que estava programado", () => {
+  const prog = aberta(1, "CA", "2026-12-20", { obs: "Doca 3" });
+  const ctx = contexto([loja(1)], [prog]);
+  const errada = gravado(gravar(ctx, pvc.concluirProgramacao(ctx, prog.id, {
+    data: HOJE, maq: { C: 4, A: 0 }, resp: "Bia", tel: "(31) 98888-0000", chamado: "1234", obs: "Feito com escada",
+  }, ids())));
+  const resultado = pvc.reabrirRealizada(errada, prog.id);
+  const depois = gravar(errada, resultado);
+  assert.equal(abertas(depois).length, 1);
+  const { versao, ...voltou } = abertas(depois)[0];
+  const { versao: _v, ...era } = prog;
+  assert.deepEqual(voltou, { ...era, chamado: "1234" });
+  assert.deepEqual(resultado.trocas, ['Observação da conclusão: "Feito com escada"']);
+  // trocar a pessoa ao reabrir vale para o conjunto e não é "perda"
+  const outra = pvc.reabrirRealizada(errada, prog.id, { resp: "Caio", tel: "(31) 97777-0000" });
+  assert.deepEqual([outra.registro.tipos, outra.trocas.length], [["C", "A"], 1]);
+});
+
+test("reabrir: o que foi digitado no restante continua ou é avisado", () => {
+  const prog = aberta(1, "C", "2027-01-05");
+  const ctx = contexto([loja(1)], [prog]);
+  const errada = gravado(gravar(ctx, pvc.concluirProgramacao(ctx, prog.id, { data: HOJE, maq: { C: 2 } }, ids())));
+  const mexida = gravar(errada, pvc.editarProgramacao(errada, "novo-1", {
+    data: "2027-02-10", resp: "Bia", tel: "(31) 98888-0000", chamado: "1226-000009", obs: "Levar escada", custo: { C: { mo: "800", mat: "150" } },
+  }));
+  const resultado = pvc.reabrirRealizada(mexida, prog.id);
+  const { registro: r, trocas } = resultado;
+  assert.deepEqual([r.data, r.resp, r.chamado, r.obs, r.custo.C, r.maq], ["2027-01-05", "Ana", "1226-000009", "Levar escada", { mo: 800, mat: 150 }, { C: 6 }]);
+  assert.deepEqual(trocas, ["Data 10/02/2027, marcada para o que faltou", "Responsável Bia, (31) 98888-0000, marcado para o que faltou"]);
+});
+
+test("reabrir não junta programação que sempre foi separada", () => {
+  const c = aberta(1, "C", "2027-01-05");
+  const a = aberta(1, "A", "2027-01-05");
+  const ctx = contexto([loja(1)], [c, a]);
+  const errada = gravar(ctx, pvc.concluirProgramacao(ctx, c.id, { data: HOJE, maq: { C: 6 } }));
+  const depois = gravar(errada, pvc.reabrirRealizada(errada, c.id));
+  assert.deepEqual(abertas(depois).map((r) => r.tipos).sort(), [["A"], ["C"]]);
+});
+
+test("reabrir: programação comum não vira restante, e a quantidade volta inteira se o ciclo mudar", () => {
+  const prog = aberta(1, "C", "2027-01-05");
+  const inicio = contexto([loja(1)], [prog]);
+  const ctx = gravar(inicio, pvc.registrarFeita(inicio, { lojaId: "1", data: "2026-12-20", maq: { C: 3 } }, { novoId: () => "avulsa" }));
+  const errada = gravar(ctx, pvc.concluirProgramacao(ctx, prog.id, { data: HOJE, maq: { C: 3 } }));
+  const volta = gravar(errada, pvc.reabrirRealizada(errada, prog.id));
+  assert.deepEqual([abertas(volta)[0].rest, abertas(volta)[0].maq], [undefined, { C: 3 }]);
+  const encerrada = gravar(volta, pvc.encerrarRestante(volta, "1", "C", "Condenadas"));
+  assert.deepEqual(abertas(encerrada)[0].maq, { C: 6 });
+  const semAvulsa = gravar(gravado(errada), pvc.excluirRealizada(gravado(errada), "avulsa"));
+  assert.deepEqual(abertas(gravar(semAvulsa, pvc.reabrirRealizada(semAvulsa, prog.id)))[0].maq, { C: 6 });
+});
+
+test("reabrir: tipo que saiu do cadastro impede, e o conflito cita todos os tipos", () => {
+  const errada = feita(1, "CA", "2026-12-20");
+  const sem = contexto([loja(1, { aceitaC: false, maq: { C: null, A: 4 } })], [errada]);
+  assert.match(pvc.impedimentoReabrir(sem, errada.id).texto, /não tem mais climatizador/);
+  const soA = feita(1, "A", "2026-12-20");
+  const { texto, outros } = pvc.impedimentoReabrir(contexto([loja(1)], [soA, aberta(1, "CA", "2027-03-28")]), soA.id);
+  assert.match(texto, /climatizador e ar-condicionado para 28\/03\/2027/);
+  assert.deepEqual(outros, ["C"]);
+});
+
+test("reabrir com o Desk fora do ar mantém a conferência já feita", () => {
+  const conferido = { chamado: "1226-000001", em: "2026-12-01" };
+  const errada = feita(1, "C", "2026-12-20", { chamado: "1226-000001", conferido });
+  const ctx = contexto([loja(1)], [errada]);
+  assert.deepEqual(pvc.reabrirRealizada(ctx, errada.id, { data: "2027-01-05" }).registro.conferido, conferido);
+});
+
+test("excluir: a prévia mostra tipo que sai de programação mista, última que não muda e encerramento perdido", () => {
+  const previa = (ctx, id) => pvc.efeitoDesfazer(ctx, id, pvc.excluirRealizada(ctx, id)).map((l) => l.texto).join("\n");
+  const errada = feita(1, "C", "2026-12-20", { maq: { C: 4 }, meta: { C: 6 } });
+  const mista = aberta(1, "CA", "2027-01-05", { maq: { C: 2, A: 4 }, rest: { C: 1 } });
+  assert.match(previa(contexto([loja(1)], [errada, mista]), errada.id), /Climatizador sai da programação de 05\/01\/2027; ar-condicionado continua nela/);
+
+  const velha = feita(1, "C", "2026-08-01");
+  const nova1 = feita(1, "C", "2026-12-28");
+  assert.match(previa(contexto([loja(1)], [velha, nova1]), velha.id), /continua sendo a de 28\/12\/2026/);
+  const pausada = contexto([loja(1, { pausa: { motivo: "Obra", retorno: null, em: HOJE } })], [velha, nova1]);
+  assert.match(previa(pausada, nova1.id), /pausada, sem próxima data/);
+
+  const enc = { C: { motivo: "Condenadas", em: "2026-12-20", faltaram: 1 } };
+  const v1 = feita(1, "C", "2026-12-10", { maq: { C: 2 }, meta: { C: 6 } });
+  const v2 = feita(1, "C", "2026-12-12", { maq: { C: 3 }, meta: { C: 6 } });
+  const v3 = feita(1, "C", "2026-12-20", { maq: { C: 3 }, meta: { C: 6 }, enc });
+  assert.match(previa(contexto([loja(1)], [v1, v2, v3]), v1.id), /encerramento .* deixa de valer.*Condenadas/);
+});
+
+test("reabrir é impedido por outra programação, loja pausada ou data do cadastro", () => {
+  const errada = feita(1, "C", "2026-12-20");
+  const outra = aberta(1, "C", "2027-03-01");
+  const ctx = contexto([loja(1)], [errada, outra]);
+  assert.equal(pvc.impedimentoReabrir(ctx, errada.id).aberta.id, outra.id);
+  assert.deepEqual(campos(pvc.reabrirRealizada(ctx, errada.id, { data: "2027-01-05" })), ["registro"]);
+  const pausada = contexto([loja(1, { pausa: { motivo: "Obra", retorno: null, em: HOJE } })], [errada]);
+  assert.match(pvc.impedimentoReabrir(pausada, errada.id).texto, /pausada/);
+  const doCadastro = feita(1, "C", "2026-10-01", { ini: true });
+  assert.match(pvc.impedimentoReabrir(contexto([loja(1)], [doCadastro]), doCadastro.id).texto, /cadastro/);
+  // restante de um ciclo mais novo não é desta visita
+  const nova1 = feita(1, "C", "2026-12-28", { maq: { C: 4 }, meta: { C: 6 } });
+  const resto = aberta(1, "C", "2027-01-05", { maq: { C: 2 }, rest: { C: 1 } });
+  assert.equal(pvc.impedimentoReabrir(contexto([loja(1)], [errada, nova1, resto]), errada.id).aberta.id, resto.id);
+});
+
+test("reabrir com chamado fechado não pede conferência de novo", () => {
+  const errada = feita(1, "C", "2026-12-20", { chamado: "1226-000001" });
+  const ctx = contexto([loja(1)], [errada], { chamados: { "1226-000001": { encontrado: true, fechadoEm: "2026-12-20", cancelado: false } } });
+  const depois = gravar(ctx, pvc.reabrirRealizada(ctx, errada.id, { data: "2027-01-05" }));
+  assert.equal(pvc.pedeConferencia(depois, abertas(depois)[0]), false);
+});
+
+test("excluir: sai do histórico, o restante dela sai do calendário e a prévia mostra isso", () => {
+  const antiga = feita(1, "C", "2026-10-01");
+  const errada = feita(1, "C", "2026-12-20", { maq: { C: 4 }, meta: { C: 6 } });
+  const resto = aberta(1, "C", "2027-01-05", { maq: { C: 2 }, rest: { C: 1 } });
+  const ctx = contexto([loja(1)], [antiga, errada, resto]);
+  const resultado = pvc.excluirRealizada(ctx, errada.id);
+  const efeito = pvc.efeitoDesfazer(ctx, errada.id, resultado);
+  assert.equal(efeito[0].tipo, "C");
+  assert.match(efeito[0].texto, /continua sendo a de 01\/10\/2026; próxima prevista para 30\/12\/2026/);
+  assert.match(efeito[1].texto, /05\/01\/2027, criada para o que faltou, sai do calendário/);
+  const depois = gravar(ctx, resultado);
+  assert.deepEqual(depois.registros.map((r) => r.id), [antiga.id]);
+  assert.deepEqual(campos(pvc.excluirRealizada(depois, errada.id)), ["registro"]);
+});
+
+/* ───────────── início e fim ───────────── */
+
+const umaLoja = (registros, extra) => contexto([loja(1, extra)], registros);
+
+test("período: programa de vários dias, aparece em todos e conta uma vez só", () => {
+  const vazio = umaLoja([]);
+  const dados = { lojaId: "1", tipos: ["C", "A"], data: "2027-01-30", resp: "Ana", tel: TEL };
+  const criada = pvc.criarProgramacao(vazio, { ...dados, fim: "2027-02-02" }, ids());
+  assert.equal(criada.registro.fim, "2027-02-02");
+  const ctx = gravar(vazio, criada);
+  const todos = pvc.itensCalendario(ctx);
+  for (const dia of ["2027-01-30", "2027-01-31", "2027-02-01", "2027-02-02"]) assert.equal(pvc.itensDoDia(todos, dia).length, 1, dia);
+  assert.equal(pvc.itensDoDia(todos, "2027-01-29").length + pvc.itensDoDia(todos, "2027-02-03").length, 0);
+  assert.deepEqual([pvc.resumoDoMes(todos, "2027-01").programadas, pvc.resumoDoMes(todos, "2027-02").programadas], [1, 0]);
+  // os ciclos seguintes contam do fim
+  assert.equal(itens(ctx, "projecao")[0].data, pvc.somarDias("2027-02-02", 90));
+  // um dia só não grava `fim`
+  for (const fim of [undefined, "", "2027-01-30"]) assert.ok(!("fim" in pvc.criarProgramacao(vazio, { ...dados, fim }, ids()).registro));
+  for (const fim of ["2027-01-29", "2027-13-01", "2027-04-15"]) assert.deepEqual(campos(pvc.criarProgramacao(vazio, { ...dados, fim })), ["fim"], fim);
+});
+
+test("período: em andamento não vence; vence só depois do fim", () => {
+  const estado = (data, fim) => {
+    const ctx = umaLoja([aberta(1, "CA", data, { fim })]);
+    const [e] = pvc.estadosDaLoja(ctx, ctx.lojas[0]);
+    const [item] = pvc.listaProgramacoes(ctx);
+    return [e.sit, item.situacao, e.falta, pvc.textoQuando(HOJE, e.proxima, e.fim)];
+  };
+  assert.deepEqual(estado("2026-12-27", "2026-12-30"), ["programada", "programada", 0, "em andamento, até 30/12"]);
+  assert.deepEqual(estado("2026-12-27", HOJE), ["programada", "programada", 0, "em andamento, termina hoje"]);
+  assert.deepEqual(estado("2026-12-20", "2026-12-28"), ["vencida", "vencida", -1, "venceu há 1 dia"]);
+  assert.deepEqual(estado("2027-01-02", "2027-01-04"), ["programada", "programada", 4, "em 4 dias"]);
+  const andamento = umaLoja([aberta(1, "CA", "2026-12-27", { fim: "2026-12-30" })]);
+  assert.ok(pvc.linhaDoTempo(andamento, "1").futuro.some((e) => e.item?.situacao === "programada"));
+  const itensAntigos = pvc.itensCalendario(umaLoja([aberta(1, "CA", "2026-11-28", { fim: "2026-12-02" })]));
+  assert.deepEqual([pvc.pendentesAnteriores(itensAntigos, "2026-12").length, pvc.pendentesAnteriores(itensAntigos, "2027-01").length], [0, 1]);
+});
+
+test("período: remarcar e editar mantêm a duração, mudam só o fim e deixam rastro", () => {
+  const prog = aberta(1, "CA", "2027-01-05", { fim: "2027-01-07" });
+  const ctx = umaLoja([prog]);
+  const { registro: movida } = pvc.remarcarProgramacao(ctx, prog.id, { data: "2027-01-12", motivo: "Obra" });
+  assert.deepEqual([movida.data, movida.fim], ["2027-01-12", "2027-01-14"]);
+  assert.deepEqual(movida.mud, [{ de: "2027-01-05", para: "2027-01-12", em: HOJE, motivo: "Obra", deFim: "2027-01-07", paraFim: "2027-01-14" }]);
+  assert.equal(pvc.remarcarProgramacao(ctx, prog.id, { data: "2027-01-05", fim: "2027-01-09" }).registro.fim, "2027-01-09");
+  assert.ok(!("fim" in pvc.remarcarProgramacao(ctx, prog.id, { data: "2027-01-05", fim: "" }).registro));
+  assert.deepEqual(campos(pvc.remarcarProgramacao(ctx, prog.id, { data: "2027-01-05", fim: "2027-01-07" })), ["data"]);
+
+  // em andamento: muda telefone ou estica o fim sem mexer no início, que já passou
+  const andando = aberta(1, "CA", "2026-12-27", { fim: "2026-12-30" });
+  const agora = umaLoja([andando]);
+  assert.deepEqual(pvc.editarProgramacao(agora, andando.id, { obs: "Portão 2" }).erros, []);
+  const esticada = pvc.editarProgramacao(agora, andando.id, { fim: "2027-01-03" });
+  assert.deepEqual([esticada.registro.data, esticada.registro.fim, esticada.remarcada], ["2026-12-27", "2027-01-03", true]);
+  assert.deepEqual(campos(pvc.editarProgramacao(agora, andando.id, { fim: "2026-12-28" })), ["fim"]);
+  const soFim = pvc.conferirNaoFeita(agora, andando.id, { data: "", fim: "2027-01-20" }).registro;
+  assert.deepEqual([soFim.data, soFim.fim], [andando.data, "2027-01-20"]);
+  const conferida = pvc.conferirNaoFeita(agora, andando.id, { data: "2027-01-10" }).registro;
+  assert.deepEqual([conferida.data, conferida.fim], ["2027-01-10", "2027-01-13"]);
+});
+
+test("período: concluir guarda início e fim reais e a próxima conta do fim; reabrir devolve os programados", () => {
+  const prog = aberta(1, "CA", "2026-12-20", { fim: "2026-12-23" });
+  const ctx = umaLoja([prog]);
+  const feitaEm = (dados) => pvc.concluirProgramacao(ctx, prog.id, { maq: { C: 6, A: 4 }, ...dados }, ids());
+  const depois = gravar(ctx, feitaEm({ inicio: "2026-12-21", data: "2026-12-24" }));
+  const [r] = depois.registros;
+  assert.deepEqual([r.inicio, r.data, "fim" in r, r.plano.data, r.plano.fim], ["2026-12-21", "2026-12-24", false, "2026-12-20", "2026-12-23"]);
+  assert.equal(pvc.estadoDoTipo(depois, depois.lojas[0], "C").limite, pvc.somarDias("2026-12-24", 90));
+  // sem informar o início, vale o programado; em branco, um dia só
+  assert.equal(feitaEm({ data: "2026-12-24" }).corpo.registros[0].inicio, "2026-12-20");
+  assert.ok(!("inicio" in feitaEm({ inicio: "", data: "2026-12-24" }).corpo.registros[0]));
+  assert.deepEqual(campos(feitaEm({ inicio: "2026-12-25", data: "2026-12-24" })), ["inicio"]);
+  assert.deepEqual(campos(feitaEm({ inicio: "2026-08-01", data: "2026-12-24" })), ["inicio"]);
+  // corrigir outra coisa não perde o início
+  assert.equal(pvc.corrigirRealizada(depois, r.id, { obs: "ok" }).registro.inicio, "2026-12-21");
+
+  const { versao, ...voltou } = abertas(gravar(depois, pvc.reabrirRealizada(depois, r.id)))[0];
+  const { versao: _v, ...era } = prog;
+  assert.deepEqual(voltou, era);
+  const outra = pvc.reabrirRealizada(depois, r.id, { data: "2027-01-05" }).registro;
+  assert.deepEqual([outra.data, outra.fim, "inicio" in outra], ["2027-01-05", "2027-01-08", false]);
+});
+
+test("período: o que faltou continua com início e fim, e avisos olham o período inteiro", () => {
+  const prog = aberta(1, "CA", "2027-01-05", { fim: "2027-01-07" });
+  const ctx = contexto([loja(1), loja(2)], [prog]);
+  const depois = gravar(ctx, pvc.concluirProgramacao(ctx, prog.id, { data: HOJE, maq: { C: 6, A: 0 } }, ids()));
+  assert.deepEqual([abertas(depois)[0].tipos, abertas(depois)[0].data, abertas(depois)[0].fim], [["A"], "2027-01-05", "2027-01-07"]);
+  const codigos = (dados) => pvc.avisosData(ctx, { resp: "Ana", lojaId: "2", ...dados }).map((a) => a.codigo);
+  assert.deepEqual(codigos({ data: "2027-01-07" }), ["mesmo-dia"]);
+  assert.deepEqual(codigos({ data: "2027-01-08" }), []);
+  assert.deepEqual(codigos({ data: "2026-12-31", fim: "2027-01-05", limite: "2027-01-04" }), ["fim-de-semana", "feriado", "passa-prazo", "mesmo-dia"]);
+  assert.deepEqual(
+    [pvc.textoPeriodo("2027-01-05", "2027-01-07"), pvc.textoPeriodo("2026-12-30", "2027-01-02"), pvc.textoPeriodo("2027-01-05", "2027-01-05"), pvc.textoPeriodo("2027-01-05", "2027-01-07", { curto: true })],
+    ["05/01 a 07/01/2027", "30/12/2026 a 02/01/2027", "05/01/2027", "05/01 a 07/01"]
+  );
+});
+
+test("reabrir: programação nova para o que faltou também completa ou avisa, e o encerramento perdido aparece", () => {
+  // registro antigo, sem plano, e um restante programado à mão depois
+  const errada = feita(1, "C", "2026-12-20", { maq: { C: 4 }, meta: { C: 6 }, obs: "Filtro sujo", custo: { C: { mo: 30, mat: null } } });
+  const resto = aberta(1, "C", "2027-01-15", { maq: { C: 2 }, rest: { C: 1 }, chamado: "1226-000009", obs: "Filtro sujo na doca", custo: { C: { mo: 80, mat: 20 } } });
+  const ctx = umaLoja([errada, resto]);
+  assert.equal(pvc.sugestaoReabrir(ctx, errada.id).obs, "Filtro sujo na doca");
+  const { registro: r, trocas } = pvc.reabrirRealizada(ctx, errada.id, { data: "2027-01-05" });
+  assert.deepEqual([r.chamado, r.custo.C], ["1226-000009", { mo: 30, mat: 20 }]);
+  assert.deepEqual(trocas, ["Custo estimado de R$ 80,00 em climatizador, informado para o que faltou", "Data 15/01/2027, marcada para o que faltou"]);
+
+  const encerrada = feita(1, "C", "2026-12-20", { maq: { C: 4 }, meta: { C: 6 }, enc: { C: { motivo: "Condenadas", em: "2026-12-21", faltaram: 2 } } });
+  assert.match(pvc.reabrirRealizada(umaLoja([encerrada]), encerrada.id, { data: "2027-01-05" }).trocas[0], /^Encerramento de climatizador em 21\/12\/2026.*Condenadas/);
+});
+
+test("período: completar o fim não conta como remarcação; no dia, quem começa vem antes; faixa mostra o que continua", () => {
+  const r = aberta(1, "CA", "2027-01-05");
+  const completa = pvc.remarcarProgramacao(umaLoja([r]), r.id, { data: "2027-01-05", fim: "2027-01-07" }).registro;
+  assert.deepEqual([completa.data, completa.fim, completa.mud], ["2027-01-05", "2027-01-07", undefined]);
+  const comMotivo = pvc.remarcarProgramacao(umaLoja([r]), r.id, { data: "2027-01-05", fim: "2027-01-07", motivo: "Obra" }).registro;
+  assert.equal(comMotivo.mud.length, 1);
+
+  const item = (nome, inicio, fim) => ({ loja: { id: nome, nome }, situacao: "programada", inicio, data: inicio, fim });
+  const itens = [item("A", "2026-12-30", "2027-01-02"), item("B", "2027-01-02", "2027-01-02")];
+  assert.deepEqual(pvc.itensDoDia(itens, "2027-01-02").map((i) => i.loja.nome), ["B", "A"]);
+  assert.deepEqual(pvc.faixaDeMeses(itens, "2026-12", 3).map((m) => [m.programadas, m.continuam]), [[1, 0], [1, 1], [0, 0]]);
 });

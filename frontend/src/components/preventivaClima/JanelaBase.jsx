@@ -97,7 +97,7 @@ export function useFormulario({ ctx, salvar, onFechar, onAbrir, onAtualizar }, m
   // Recebe o resultado de uma operação da lib. Sem `aoSalvar`, a janela fecha.
   async function enviar(resultado, aoSalvar = onFechar) {
     if (trava.current || !mostrarErros(resultado.erros)) return;
-    if (nadaMudou(ctx, resultado.corpo)) onFechar();
+    if (nadaMudou(ctx, resultado.corpo)) aoSalvar();
     else await gravar(resultado.corpo, aoSalvar);
   }
 
@@ -339,6 +339,34 @@ export function CampoData({ f, campo = "data", min, max = DATA_MAXIMA, dica, ...
   return <CampoTexto f={f} campo={campo} entrada={{ type: "date", min, max }} dica={<>{quando}{dica}</>} {...resto} />;
 }
 
+// Início e fim. "data" é o campo que manda; o outro é sugerido a partir dele.
+// Digitar "28" passa por "2": nada pode ser descartado, nem o `min` do campo em foco mudar, a cada
+// tecla (o Chrome reinicia o campo e grava dia 8). O `min` do fim só segue o início quando o início
+// não depende dele. O que a pessoa digitou nunca é trocado: fim antes do início dá erro ao salvar.
+export function CamposPeriodo({ f, inicio = "data", fim = "fim", rotulos = ["Início", "Fim"], min, max, opcional, dicas = {}, depois }) {
+  const [de, ate] = [f.valor(inicio), f.valor(fim)];
+  const dias = dataValida(de) && dataValida(ate) && ate >= de ? diasEntre(de, ate) + 1 : 0;
+  const inicioManda = inicio === "data";
+  function mudarPrincipal(nova) {
+    f.setDigitado((d) => ({ ...d, data: nova }));
+    f.limparErro("data");
+    f.limparErro(inicioManda ? fim : inicio);
+  }
+  const campo = (nome, i) => ({
+    f, campo: nome, rotulo: rotulos[i], opcional: opcional && nome === "data", obrig: !opcional && nome === "data",
+    ...(nome === "data" ? { aoMudar: mudarPrincipal } : {}),
+  });
+  return (
+    <>
+      <CampoData {...campo(inicio, 0)} min={min} max={max} dica={dicas.inicio} />
+      <CampoData
+        {...campo(fim, 1)} min={inicioManda && dataValida(de) ? de : min} max={max} depois={depois}
+        dica={<>{dias > 1 && <b>{dias} dias. </b>}{dicas.fim}</>}
+      />
+    </>
+  );
+}
+
 const Alerta = () => (
   <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
     <path d="M8 1.5 15 14H1z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
@@ -352,7 +380,7 @@ export function Avisos({ avisos }) {
     <div role="status">
       {avisos.length > 0 && (
         <ul className="pvc-aviso pvc-j-avisos">
-          {avisos.map((a) => <li key={a.codigo}><Alerta /><span>{a.texto}</span></li>)}
+          {avisos.map((a) => <li key={a.texto}><Alerta /><span>{a.texto}</span></li>)}
         </ul>
       )}
     </div>

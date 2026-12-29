@@ -5,19 +5,24 @@
 // ─── CONTEXTO ────────────────────────────────────────────────────────────────────────────────
 // ctx = { hoje, config, lojas, registros, chamados } = a resposta de GET /pcm/climatizacao, sem
 // adaptação. Datas em ISO "AAAA-MM-DD", meses em "AAAA-MM", tipos "C" | "A" (sempre nesta ordem).
+// Período: uma preventiva dura um ou mais dias. Na PROGRAMADA, `data` é o início e `fim` (opcional) o
+//   último dia. Na REALIZADA, `data` é o fim, que vale para ciclo, histórico e custo, e `inicio`
+//   (opcional) o primeiro dia. Sem o campo opcional, é de um dia só. Leia sempre com periodo(registro).
 // filtros = { busca, uf, tipo, resp } (todos opcionais; "" = sem filtro). Buscando UMA loja, o
 // filtro de responsável é ignorado em calendário, mapa, lista e resumo (ver resolverFiltros).
 //
 // ─── FONTE ÚNICA DAS CONTAGENS ───────────────────────────────────────────────────────────────
 // Estado = situação de um ciclo em aberto da loja (estadosDaLoja). C e A viram UM estado quando
 //   estão na mesma programação ou têm o mesmo prazo.
-//   { tipos, sit, prog, limite, proxima, falta, ultima, pend, prazoVencido, porTipo, mantidas }
+//   { tipos, sit, prog, limite, proxima, fim, falta, ultima, pend, prazoVencido, porTipo, mantidas }
 //   sit: vencida | vence | sem-execucao | parcial | programada | em-dia | pausada
-//   limite = prazo do ciclo; proxima = data programada ou o limite; falta = dias até `proxima`;
+//   limite = prazo do ciclo; proxima = início programado ou o limite; fim = último dia programado ou o
+//   limite; falta = dias até `proxima` (0 em andamento, negativo só depois do `fim`);
 //   pend = { meta, ate, faltam, reg } se há parcial; mantidas = programações de loja pausada.
 // Item = marca no calendário/mapa/lista. Cada estado com data gera exatamente UM item aberto.
-//   { chave, loja, lojaId, tipos, letra, data, situacao, registro, limite, prazoVencido, conferir,
-//     parcial, estado }
+//   { chave, loja, lojaId, tipos, letra, data, inicio, fim, situacao, registro, limite, prazoVencido,
+//     conferir, parcial, estado }
+//   Aparece em todos os dias de `inicio` a `fim`, mas conta uma vez só, no mês de `data`.
 //   situacao: realizada | programada | prevista (prazo futuro, FALTA PROGRAMAR) | vencida |
 //             pausada | projecao (ciclos seguintes, até 12 meses à frente)
 // Contagens (contarItens): { realizadas, programadas, aProgramar, vencidas, pausadas, previstas,
@@ -30,6 +35,9 @@
 // Datas: dataValida(iso), diasEntre(de, ate), somarDias(iso, n), somarMeses(iso, n),
 //   mesMais(mes, n), diaDaSemana(iso), feriado(iso), ehFimDeSemana(iso), ehDiaUtil(iso),
 //   proximoDiaUtil(iso), dataSugerida(limite, hoje), gradeDoMes(mes)
+// Período: periodo(registro) -> { inicio, fim }, textoPeriodo(inicio, fim, { curto }?), periodoBr(registro),
+//   textoQuando(hoje, inicio, fim), fimSugerido(registro, inicio), inicioSugerido(registro, fim),
+//   MAX_DIAS_PERIODO
 // Textos: dataBr(iso), mesPorExtenso(mes), plural(n, um, varios), textoPrazo(dias),
 //   nomesTipos(tipos), textoParcial(pend), textoPendencia(ctx, lojaId, tipos),
 //   notasDoCiclo(ctx, registro), notaDoPrazo(item, hoje), normalizar(texto)
@@ -61,15 +69,21 @@
 //   erros = [{ campo, mensagem }]. Sem erros, `corpo` vai direto para salvarPreventivaClima
 //   (corpo = {} quando não há nada para gravar). O último parâmetro { novoId } permite repetir o mesmo id.
 //   Custos e quantidades aceitam número ou o texto digitado; custo em branco vira null.
-//   criarProgramacao(ctx, { lojaId, tipos, maq?, data, resp, tel, chamado?, custo?, obs? })
+//   Programar e remarcar recebem `data` (início) e `fim`; concluir, corrigir e registrar recebem
+//   `inicio` e `data` (fim). O campo opcional não enviado mantém a duração que já havia; "" = um dia só.
+//   criarProgramacao(ctx, { lojaId, tipos, maq?, data, fim?, resp, tel, chamado?, custo?, obs? })
 //   editarProgramacao(ctx, id, { ...campos alterados, motivo? })
-//   remarcarProgramacao(ctx, id, { data, motivo? })
+//   remarcarProgramacao(ctx, id, { data, fim?, motivo? })  (pode mudar só o fim)
 //   cancelarProgramacao(ctx, id)
-//   concluirProgramacao(ctx, id, { data, maq, custo?, chamado?, obs?, resp?, tel? })
+//   concluirProgramacao(ctx, id, { inicio?, data, maq, custo?, chamado?, obs?, resp?, tel? })
 //      -> extras { completas, parciais, naoAtendidas, restanteId }
-//   corrigirRealizada(ctx, id, { data, maq, custo?, chamado?, obs?, resp?, tel? })
-//   registrarFeita(ctx, { lojaId, data, maq, custo?, chamado?, obs?, resp?, tel? })
-//   conferirNaoFeita(ctx, id, { data?, motivo?, chamado?, obs? })
+//   corrigirRealizada(ctx, id, { inicio?, data, maq, custo?, chamado?, obs?, resp?, tel? })
+//   registrarFeita(ctx, { lojaId, inicio?, data, maq, custo?, chamado?, obs?, resp?, tel? })
+//   impedimentoReabrir(ctx, id), sugestaoReabrir(ctx, id)
+//   reabrirRealizada(ctx, id, { data?, fim?, resp?, tel?, obs? }) -> extras { registro, trocas }
+//   excluirRealizada(ctx, id)
+//   efeitoDesfazer(ctx, id, resultado) -> [{ tipo?, texto }]: como a loja fica, antes de confirmar
+//   conferirNaoFeita(ctx, id, { data?, fim?, motivo?, chamado?, obs? })
 //   encerrarRestante(ctx, lojaId, tipo, motivo) -> extra { proxima }
 //   vincularChamado(ctx, id, chamado)
 //   programarVarias(ctx, { resp, tel, itens: [{ chave, lojaId, tipos, data }] }) -> extra { meses }
@@ -78,7 +92,7 @@
 //   reativarLoja(ctx, lojaId, { data?, resp?, tel?, motivo? })  (sem data = definir depois)
 //   salvarDias(ctx, { C: { per, aviso }, A: { per, aviso } })
 //   aplicarSalvos(ctx, resposta) -> ctx novo com a resposta de /salvar (ou um corpo) aplicada
-// Campos dos erros: loja, tipos, maq-C, maq-A, maqs, data, resp, tel, chamado, custo-C-mo,
+// Campos dos erros: loja, tipos, maq-C, maq-A, maqs, data, fim, inicio, resp, tel, chamado, custo-C-mo,
 //   custo-C-mat, custo-A-mo, custo-A-mat, obs, motivo, retorno, programacoes, per-C, aviso-C...,
 //   itens, `data-<chave>` (lote), `<id da loja>-C|A|ultima|incluida|aceitaC` (cadastro).
 
@@ -87,6 +101,7 @@ export const NOME_TIPO = { C: "Climatizador", A: "Ar-condicionado" };
 export const CONFIG_PADRAO = { C: { per: 90, aviso: 15 }, A: { per: 90, aviso: 15 } };
 export const MAX_REGISTROS = 500; // teto do servidor por chamada (registros e, à parte, lojas)
 
+export const MAX_DIAS_PERIODO = 60; // igual ao do servidor
 const MESES_PROJECAO = 12;
 const CUSTO_MAXIMO = 10_000_000;
 const LIMITE_TEXTO = { resp: 120, tel: 40, obs: 1000, motivo: 500 }; // iguais aos do servidor
@@ -272,6 +287,37 @@ export function textoPrazo(dias) {
   return dias < 0 ? `venceu há ${plural(-dias, "dia", "dias")}` : `em ${plural(dias, "dia", "dias")}`;
 }
 
+// Primeiro e último dia, de qualquer registro ou `plano` (ver "Período" no cabeçalho).
+export function periodo(registro) {
+  if (registro.status === "realizada") return { inicio: registro.inicio ?? registro.data, fim: registro.data };
+  return { inicio: registro.data, fim: registro.fim ?? registro.data };
+}
+
+const duracao = (registro) => {
+  const { inicio, fim } = periodo(registro);
+  return diasEntre(inicio, fim);
+};
+
+// "05/01/2027", "05/01 a 07/01/2027" ou "30/12/2026 a 02/01/2027". `curto` tira o ano.
+export function textoPeriodo(inicio, fim, { curto = false } = {}) {
+  const diaMes = (iso) => dataBr(iso).slice(0, 5);
+  const dia = curto ? diaMes : dataBr;
+  if (!fim || fim === inicio) return dia(inicio);
+  return `${inicio.slice(0, 4) === fim.slice(0, 4) ? diaMes(inicio) : dia(inicio)} a ${dia(fim)}`;
+}
+
+export const periodoBr = (registro) => {
+  const { inicio, fim } = periodo(registro);
+  return textoPeriodo(inicio, fim);
+};
+
+// Só vence depois do último dia; entre o início e o fim, está em andamento.
+export function textoQuando(hoje, inicio, fim = inicio) {
+  if (fim < hoje) return textoPrazo(diasEntre(hoje, fim));
+  if (inicio > hoje || fim === inicio) return textoPrazo(diasEntre(hoje, inicio));
+  return `em andamento, ${fim === hoje ? "termina hoje" : `até ${dataBr(fim).slice(0, 5)}`}`;
+}
+
 export function nomesTipos(tipos) {
   return tipos.map((t) => NOME_TIPO[t]).join(" e ");
 }
@@ -309,7 +355,7 @@ export function notasDoCiclo(ctx, registro) {
 
 // "prazo venceu em dd/mm" (já passou) ou "prazo era dd/mm" (programada para depois do prazo).
 export function notaDoPrazo(item, hoje) {
-  if (!item.limite || item.situacao !== "programada" || item.data <= item.limite) return "";
+  if (!item.limite || item.situacao !== "programada" || item.fim <= item.limite) return "";
   const diaMes = dataBr(item.limite).slice(0, 5);
   return item.limite < hoje ? `prazo venceu em ${diaMes}` : `prazo era ${diaMes}`;
 }
@@ -491,20 +537,21 @@ export function estadoDoTipo(ctx, loja, tipo) {
   const { per, aviso } = configDe(ctx, tipo);
   const prog = abertaDoTipo(ctx, loja.id, tipo);
   const limite = ultima ? somarDias(ultima.data, per) : null;
-  const proxima = prog ? prog.data : limite;
+  const { inicio: proxima, fim } = prog ? periodo(prog) : { inicio: limite, fim: limite };
+  const passou = !!fim && fim < ctx.hoje;
 
   let sit;
   if (loja.pausa) sit = "pausada";
-  else if (prog) sit = prog.data < ctx.hoje ? "vencida" : "programada";
+  else if (prog) sit = passou ? "vencida" : "programada";
   else if (!limite) sit = pend ? "parcial" : "sem-execucao";
-  else if (limite < ctx.hoje) sit = "vencida";
+  else if (passou) sit = "vencida";
   else if (diasEntre(ctx.hoje, limite) <= aviso) sit = "vence";
   else sit = pend ? "parcial" : "em-dia";
 
   return {
-    tipo, tipos: [tipo], sit, prog, limite, proxima, ultima, pend,
-    falta: proxima ? diasEntre(ctx.hoje, proxima) : null,
-    prazoVencido: prog && prog.data >= ctx.hoje && limite && limite < ctx.hoje ? limite : null,
+    tipo, tipos: [tipo], sit, prog, limite, proxima, fim, ultima, pend,
+    falta: !proxima ? null : passou ? diasEntre(ctx.hoje, fim) : Math.max(0, diasEntre(ctx.hoje, proxima)),
+    prazoVencido: prog && !passou && limite && limite < ctx.hoje ? limite : null,
   };
 }
 
@@ -527,7 +574,7 @@ export function estadosDaLoja(ctx, loja) {
 
   if (loja.pausa) {
     return [{
-      tipos, sit: "pausada", prog: null, limite: null, proxima: null, falta: null, ultima: porTipo[0].ultima,
+      tipos, sit: "pausada", prog: null, limite: null, proxima: null, fim: null, falta: null, ultima: porTipo[0].ultima,
       pend: null, prazoVencido: null, porTipo, mantidas: abertas,
     }];
   }
@@ -592,7 +639,7 @@ export function avisosChamado(ctx, { chamado, lojaId, registroId = null, info = 
   const repetido = ctx.registros.find((r) => r.chamado === chamado && r.id !== registroId && r.status !== "cancelada");
   if (repetido) {
     const nome = lojaPorId(ctx, repetido.lojaId)?.nome ?? "outra loja";
-    avisos.push({ codigo: "repetido", texto: `Já usado na preventiva de ${dataBr(repetido.data)}, ${nome}.` });
+    avisos.push({ codigo: "repetido", texto: `Já usado na preventiva de ${periodoBr(repetido)}, ${nome}.` });
   }
   return avisos;
 }
@@ -608,7 +655,7 @@ function projecoes(ctx, estados) {
     if (estado.sit === "pausada" || !estado.proxima) continue;
     // Vencida e sem data futura: o quanto antes é hoje, então os próximos ciclos contam de hoje. Contar
     // do prazo antigo daria uma previsão logo depois da preventiva atrasada.
-    const base = estado.proxima < ctx.hoje ? ctx.hoje : estado.proxima;
+    const base = estado.fim < ctx.hoje ? ctx.hoje : estado.fim;
     for (const t of estado.tipos) {
       const { per } = configDe(ctx, t);
       for (let data = somarDias(base, per); data <= fim; data = somarDias(data, per)) {
@@ -627,6 +674,7 @@ export function itensDaLoja(ctx, loja) {
 
   const incluir = ({ tipos, data, situacao, registro = null, estado = null }) => {
     const emAberto = !["realizada", "pausada", "projecao"].includes(situacao);
+    const { inicio, fim } = registro ? periodo(registro) : { inicio: data, fim: data };
     itens.push({
       chave: [loja.id, situacao, data, tipos.join(""), registro?.id ?? ""].join("|"),
       loja,
@@ -634,6 +682,8 @@ export function itensDaLoja(ctx, loja) {
       tipos,
       letra: tiposLoja.every((t) => tipos.includes(t)) ? "" : tipos.join(""),
       data,
+      inicio,
+      fim,
       situacao,
       registro,
       estado,
@@ -653,7 +703,7 @@ export function itensDaLoja(ctx, loja) {
         incluir({ tipos: registro.tipos, data: registro.data, situacao: "pausada", registro, estado });
       }
     } else if (estado.proxima) {
-      const situacao = estado.proxima < ctx.hoje ? "vencida" : estado.prog ? "programada" : "prevista";
+      const situacao = estado.fim < ctx.hoje ? "vencida" : estado.prog ? "programada" : "prevista";
       incluir({ tipos: estado.tipos, data: estado.proxima, situacao, registro: estado.prog, estado });
     }
   }
@@ -747,17 +797,20 @@ export function inicioDaJanela(ctx, deslocamento = 0, mes = null) {
 export function faixaDeMeses(itens, inicio, quantidade = 12) {
   return Array.from({ length: quantidade }, (_, i) => {
     const mes = mesMais(inicio, i);
-    return { mes, ...resumoDoMes(itens, mes) };
+    // Período que passa pelo mês, mas conta em outro.
+    const continuam = itens.filter((x) => x.inicio.slice(0, 7) <= mes && x.fim.slice(0, 7) >= mes && !x.data.startsWith(mes)).length;
+    return { mes, ...resumoDoMes(itens, mes), continuam };
   });
 }
 
 export function itensDoDia(itens, data) {
   return itens
-    .filter((i) => i.data === data)
+    .filter((i) => i.inicio <= data && data <= i.fim)
     .sort(
       (a, b) =>
         Number(b.conferir) - Number(a.conferir) ||
         SITUACAO_ITEM[a.situacao].ordem - SITUACAO_ITEM[b.situacao].ordem ||
+        Number(b.inicio === data) - Number(a.inicio === data) || // quem começa no dia antes de quem só continua
         porNome(a.loja, b.loja)
     );
 }
@@ -765,7 +818,7 @@ export function itensDoDia(itens, data) {
 // Vencidas de meses anteriores ao mês aberto: não somem quando o mês muda.
 export function pendentesAnteriores(itens, mes) {
   return itens
-    .filter((i) => i.situacao === "vencida" && i.data < `${mes}-01`)
+    .filter((i) => i.situacao === "vencida" && i.fim < `${mes}-01`)
     .sort((a, b) => a.data.localeCompare(b.data));
 }
 
@@ -842,7 +895,7 @@ export function resumoGeral(ctx, filtros = {}) {
 }
 
 // Passado e futuro da loja numa linha só, com as remarcações. Entradas: { classe: "item", data, item }
-// ou { classe: "remarcacao", data, para, em, motivo, registroId }.
+// ou { classe: "remarcacao", data, deFim, para, paraFim, em, motivo, registroId }.
 export function linhaDoTempo(ctx, lojaId, { maxRealizadas = 8 } = {}) {
   const loja = lojaPorId(ctx, lojaId);
   if (!loja) return { passado: [], futuro: [], totalRealizadas: 0, realizadasMostradas: 0 };
@@ -855,9 +908,9 @@ export function linhaDoTempo(ctx, lojaId, { maxRealizadas = 8 } = {}) {
   for (const registro of ctx.registros) {
     if (!mesmoId(registro.lojaId, lojaId) || registro.status === "cancelada") continue;
     (registro.mud ?? []).forEach((m, i) => {
-      const chave = [m.de, m.para, m.em, i].join("|");
+      const chave = [m.de, m.deFim, m.para, m.paraFim, m.em, i].join("|");
       if (!remarcacoes.has(chave)) {
-        remarcacoes.set(chave, { classe: "remarcacao", data: m.de, para: m.para, em: m.em, motivo: m.motivo, registroId: registro.id });
+        remarcacoes.set(chave, { classe: "remarcacao", data: m.de, deFim: m.deFim, para: m.para, paraFim: m.paraFim, em: m.em, motivo: m.motivo, registroId: registro.id });
       }
     });
   }
@@ -866,7 +919,7 @@ export function linhaDoTempo(ctx, lojaId, { maxRealizadas = 8 } = {}) {
     ...[...mostradas, ...itens.filter((i) => i.situacao !== "realizada")].map((item) => ({ classe: "item", data: item.data, item })),
     ...remarcacoes.values(),
   ].sort((a, b) => a.data.localeCompare(b.data));
-  const jaPassou = (e) => e.data < ctx.hoje || e.item?.situacao === "realizada";
+  const jaPassou = (e) => (e.item?.fim ?? e.data) < ctx.hoje || e.item?.situacao === "realizada";
   return {
     passado: entradas.filter(jaPassou),
     futuro: entradas.filter((e) => !jaPassou(e)),
@@ -964,24 +1017,32 @@ export function sugestaoProgramacao(ctx, lojaId, tipos) {
 
 // Avisos de agenda: informam e não bloqueiam. [{ codigo, curto, texto }]; `curto` serve de selo.
 // `limite` é o prazo do ciclo; `outras` são lojas da mesma tela ainda não salvas: [{ lojaId, data }].
-export function avisosData(ctx, { data, resp = "", lojaId = null, limite = null, outras = [] }) {
+export function avisosData(ctx, { data, resp = "", lojaId = null, limite = null, outras = [], fim: ultimoDia = data }) {
   if (!dataValida(data)) return [];
+  const fim = dataValida(ultimoDia) && ultimoDia > data ? ultimoDia : data;
+  const dias = Array.from({ length: Math.min(diasEntre(data, fim) + 1, MAX_DIAS_PERIODO) }, (_, i) => somarDias(data, i));
+  const variosDias = dias.length > 1;
   const avisos = [];
-  if (ehFimDeSemana(data)) {
-    const dia = SEMANA[diaDaSemana(data)];
-    avisos.push({ codigo: "fim-de-semana", curto: dia, texto: `A data cai em ${dia}.` });
+  const folgas = dias.filter(ehFimDeSemana);
+  if (folgas.length) {
+    const dia = SEMANA[diaDaSemana(folgas[0])];
+    avisos.push(variosDias
+      ? { codigo: "fim-de-semana", curto: "fim de semana", texto: "O período inclui fim de semana." }
+      : { codigo: "fim-de-semana", curto: dia, texto: `A data cai em ${dia}.` });
   }
-  if (feriado(data)) avisos.push({ codigo: "feriado", curto: "feriado", texto: `Feriado nacional: ${feriado(data)}.` });
-  if (limite && limite >= ctx.hoje && data > limite) {
-    const passa = plural(diasEntre(limite, data), "dia", "dias");
-    avisos.push({ codigo: "passa-prazo", curto: `${passa} após o prazo`, texto: `Passa ${passa} do prazo.` });
+  for (const dia of dias.filter(feriado)) {
+    avisos.push({ codigo: "feriado", curto: "feriado", texto: `Feriado nacional${variosDias ? ` em ${dataBr(dia).slice(0, 5)}` : ""}: ${feriado(dia)}.` });
+  }
+  if (limite && limite >= ctx.hoje && fim > limite) {
+    const passa = plural(diasEntre(limite, fim), "dia", "dias");
+    avisos.push({ codigo: "passa-prazo", curto: `${passa} após o prazo`, texto: `${variosDias ? "Termina" : "Passa"} ${passa} ${variosDias ? "depois do" : "do"} prazo.` });
   }
   const chave = normalizar(resp);
   if (chave) {
     const ocupadas = [
       ...ctx.registros.filter((r) => r.status === "programada" && normalizar(r.resp) === chave),
       ...outras,
-    ].filter((x) => x.data === data && !mesmoId(x.lojaId, lojaId));
+    ].filter((x) => x.data <= fim && (x.fim ?? x.data) >= data && !mesmoId(x.lojaId, lojaId));
     const lojas = [...new Set(ocupadas.map((x) => String(x.lojaId)))]
       .map((id) => lojaPorId(ctx, id))
       .filter((l) => l && !l.pausa);
@@ -990,8 +1051,8 @@ export function avisosData(ctx, { data, resp = "", lojaId = null, limite = null,
       const resto = lojas.length > 3 ? ` e mais ${lojas.length - 3}` : "";
       avisos.push({
         codigo: "mesmo-dia",
-        curto: `+${plural(lojas.length, "loja", "lojas")} no dia`,
-        texto: `${resp.trim()} já tem ${plural(lojas.length, "loja", "lojas")} neste dia: ${nomes}${resto}.`,
+        curto: `+${plural(lojas.length, "loja", "lojas")} no ${variosDias ? "período" : "dia"}`,
+        texto: `${resp.trim()} já tem ${plural(lojas.length, "loja", "lojas")} ${variosDias ? "neste período" : "neste dia"}: ${nomes}${resto}.`,
       });
     }
   }
@@ -1228,11 +1289,49 @@ const erroAcimaDoLimite = (t, { maximo, pend }) =>
     ? `${NOME_TIPO[t]}: ${pend.faltam === 1 ? "falta só 1" : `faltam só ${pend.faltam}`}.`
     : `${NOME_TIPO[t]}: o máximo é ${maximo}, pelo cadastro da loja. Se estiver errado, corrija o cadastro.`);
 
-// Toda mudança de data deixa rastro.
-function mudarData(ctx, registro, para, motivo) {
-  if (registro.data === para) return registro;
-  const mudanca = { de: registro.data, para, em: ctx.hoje, motivo: texto(motivo) };
-  return { ...registro, data: para, mud: comTeto([...(registro.mud ?? []), mudanca]) };
+// Fim quando a pessoa ainda não escolheu: mantém a duração que a programação já tinha.
+export function fimSugerido(registro, inicio) {
+  return dataValida(inicio) ? somarDias(inicio, registro ? duracao(registro) : 0) : "";
+}
+
+// Início real quando a pessoa ainda não escolheu: o do período que o registro já tinha, se couber.
+export function inicioSugerido(registro, fim) {
+  if (!registro || !dataValida(fim) || !duracao(registro)) return fim;
+  const { inicio } = periodo(registro);
+  return inicio <= fim && diasEntre(inicio, fim) < MAX_DIAS_PERIODO ? inicio : fim;
+}
+
+const lerFim = (fim, inicio, registro) => (fim === undefined ? fimSugerido(registro, inicio) : texto(fim) || inicio);
+
+// O campo com erro é o que a pessoa digita além da data principal: "fim" ou "inicio".
+function validarPeriodo(inicio, fim, campo) {
+  if (!dataValida(campo === "fim" ? fim : inicio)) return [erro(campo, "Informe uma data válida.")];
+  if (fim < inicio) return [erro(campo, campo === "fim" ? "O fim não pode ser antes do início." : "O início não pode ser depois do fim.")];
+  return diasEntre(inicio, fim) >= MAX_DIAS_PERIODO ? [erro(campo, `O período pode ter até ${MAX_DIAS_PERIODO} dias.`)] : [];
+}
+
+// Só o que mudou precisa ser de hoje em diante: um serviço em andamento começou antes de hoje.
+function validarNovoPeriodo(ctx, anterior, inicio, fim, vazia) {
+  const antes = anterior ? periodo(anterior) : {};
+  if (inicio === antes.inicio && fim === antes.fim) return [];
+  if (inicio !== antes.inicio) {
+    const erros = validarDataFutura(ctx, inicio, "data", vazia);
+    if (erros.length) return erros;
+  }
+  const erros = validarPeriodo(inicio, fim, "fim");
+  return erros.length ? erros : validarDataFutura(ctx, fim, "fim");
+}
+
+// Toda mudança de data deixa rastro. Só completar o fim de quem tinha um dia, sem motivo, não é remarcar.
+function mudarData(ctx, registro, para, motivo, novoFim = fimSugerido(registro, para)) {
+  const { inicio, fim } = periodo(registro);
+  if (inicio === para && fim === novoFim) return registro;
+  if (inicio === para && fim === inicio && !texto(motivo)) return { ...registro, fim: novoFim };
+  const mudanca = comCampos({ de: inicio, para, em: ctx.hoje, motivo: texto(motivo) }, {
+    deFim: fim > inicio ? fim : undefined,
+    paraFim: novoFim > para ? novoFim : undefined,
+  });
+  return comCampos(registro, { data: para, fim: mudanca.paraFim, mud: comTeto([...(registro.mud ?? []), mudanca]) });
 }
 
 function programadaPorId(ctx, id) {
@@ -1259,7 +1358,7 @@ function montarProgramacao(ctx, dados, anterior) {
     .map((t) => [t, abertasDaLoja(ctx, loja.id).find((r) => r.id !== anterior?.id && r.tipos.includes(t))])
     .filter(([, r]) => r);
   if (repetidos.length) {
-    erros.push(erro("tipos", `${nomesTipos(repetidos.map(([t]) => t))} já tem programação aberta para ${dataBr(repetidos[0][1].data)}. Edite a que existe.`));
+    erros.push(erro("tipos", `${nomesTipos(repetidos.map(([t]) => t))} já tem programação aberta para ${periodoBr(repetidos[0][1])}. Edite a que existe.`));
   }
 
   const maq = {};
@@ -1280,7 +1379,7 @@ function montarProgramacao(ctx, dados, anterior) {
   }
 
   // Uma programação vencida pode ser editada (telefone, chamado) sem mudar a data.
-  if (!anterior || dados.data !== anterior.data) erros.push(...validarDataFutura(ctx, dados.data));
+  erros.push(...validarNovoPeriodo(ctx, anterior, dados.data, dados.fim));
 
   const resp = texto(dados.resp);
   const tel = texto(dados.tel);
@@ -1304,9 +1403,10 @@ function montarProgramacao(ctx, dados, anterior) {
 }
 
 export function criarProgramacao(ctx, dados, { novoId = novoUuid } = {}) {
-  const { erros, campos } = montarProgramacao(ctx, dados, null);
+  const fim = lerFim(dados.fim, dados.data);
+  const { erros, campos } = montarProgramacao(ctx, { ...dados, fim }, null);
   if (erros.length) return falha(erros);
-  const registro = comCampos({ id: novoId(), versao: 0, data: dados.data }, campos);
+  const registro = comCampos({ id: novoId(), versao: 0, data: dados.data }, { ...campos, fim: fim > dados.data ? fim : undefined });
   return sucesso({ registros: [registro] }, { registro });
 }
 
@@ -1314,20 +1414,23 @@ export function editarProgramacao(ctx, id, dados) {
   const { registro: anterior, erros: errosBusca } = programadaPorId(ctx, id);
   if (!anterior) return falha(errosBusca);
   const completos = { ...anterior, ...dados, lojaId: anterior.lojaId };
+  completos.fim = lerFim(dados.fim, completos.data, anterior);
   const { erros, campos } = montarProgramacao(ctx, completos, anterior);
   if (erros.length) return falha(erros);
-  const registro = comCampos(mudarData(ctx, anterior, completos.data, dados.motivo), campos);
-  return sucesso({ registros: [registro] }, { registro, remarcada: registro.data !== anterior.data });
+  const comData = mudarData(ctx, anterior, completos.data, dados.motivo, completos.fim);
+  const registro = comCampos(comData, campos);
+  return sucesso({ registros: [registro] }, { registro, remarcada: comData !== anterior });
 }
 
-export function remarcarProgramacao(ctx, id, { data, motivo = "" }) {
+export function remarcarProgramacao(ctx, id, { data, fim: fimDigitado, motivo = "" }) {
   const { registro: anterior, erros } = programadaPorId(ctx, id);
   if (!anterior) return falha(erros);
-  erros.push(...validarDataFutura(ctx, data, "data", "Informe a nova data."));
+  const fim = lerFim(fimDigitado, data, anterior);
+  erros.push(...validarNovoPeriodo(ctx, anterior, data, fim, "Informe a nova data."));
   erros.push(...validarTamanho("motivo", texto(motivo), LIMITE_TEXTO.motivo));
-  if (!erros.length && data === anterior.data) erros.push(erro("data", "Escolha uma data diferente da atual."));
+  const registro = erros.length ? null : mudarData(ctx, anterior, data, motivo, fim);
+  if (registro === anterior) erros.push(erro("data", "Escolha uma data diferente da atual."));
   if (erros.length) return falha(erros);
-  const registro = mudarData(ctx, anterior, data, motivo);
   return sucesso({ registros: [registro] }, { registro, remarcada: true });
 }
 
@@ -1350,12 +1453,15 @@ export function vincularChamado(ctx, id, chamado) {
 }
 
 // Chamado fechado, mas a preventiva não foi feita: continua aberta e a conferência fica registrada.
-export function conferirNaoFeita(ctx, id, { data = "", motivo = "", chamado, obs } = {}) {
+export function conferirNaoFeita(ctx, id, { data = "", fim: fimDigitado, motivo = "", chamado, obs } = {}) {
   const { registro, erros } = programadaPorId(ctx, id);
   if (!registro) return falha(erros);
   const novoChamado = chamado === undefined ? registro.chamado : texto(chamado);
   const novaObs = obs === undefined ? registro.obs : texto(obs);
-  if (data && data !== registro.data) erros.push(...validarDataFutura(ctx, data));
+  // Sem início novo, vale o atual; o fim pode mudar sozinho ("não terminaram, vai até dia 4").
+  const inicio = data || registro.data;
+  const fim = data ? lerFim(fimDigitado, data, registro) : texto(fimDigitado) || periodo(registro).fim;
+  erros.push(...validarNovoPeriodo(ctx, registro, inicio, fim));
   erros.push(
     ...validarChamado(novoChamado),
     ...validarTamanho("obs", novaObs ?? "", LIMITE_TEXTO.obs),
@@ -1363,7 +1469,7 @@ export function conferirNaoFeita(ctx, id, { data = "", motivo = "", chamado, obs
   );
   if (erros.length) return falha(erros);
   const conferido = {
-    ...mudarData(ctx, registro, data || registro.data, motivo),
+    ...mudarData(ctx, registro, inicio, motivo, fim),
     chamado: novoChamado,
     obs: novaObs,
     conferido: { chamado: registro.chamado, em: ctx.hoje },
@@ -1396,8 +1502,10 @@ export function programarVarias(ctx, { resp, tel, itens }, { novoId = novoUuid }
 /* ═════════════════════════ Operações: realizada ═════════════════════════ */
 
 // Validação comum de concluir, corrigir e registrar já feita.
-function lerVisita(ctx, { lojaId, tipos, registroId, dados, anterior = {} }) {
+function lerVisita(ctx, { lojaId, tipos, registroId, dados, anterior = null }) {
   const erros = validarDataRealizada(ctx, dados.data);
+  const inicio = dados.inicio === undefined ? inicioSugerido(anterior, dados.data) : texto(dados.inicio) || dados.data;
+  if (!erros.length) erros.push(...validarPeriodo(inicio, dados.data, "inicio"));
   const maq = {};
   const metas = {};
   let quantidadesOk = true;
@@ -1418,17 +1526,31 @@ function lerVisita(ctx, { lojaId, tipos, registroId, dados, anterior = {} }) {
   const feitos = tipos.filter((t) => maq[t] > 0);
   if (quantidadesOk && !feitos.length) erros.push(erro("maqs", "Informe pelo menos uma máquina atendida."));
 
-  const manter = (campo) => texto(dados[campo] === undefined ? anterior[campo] : dados[campo]);
+  const manter = (campo) => texto(dados[campo] === undefined ? anterior?.[campo] : dados[campo]);
   const campos = { resp: manter("resp"), tel: manter("tel"), chamado: manter("chamado"), obs: manter("obs") };
-  const { custo, erros: errosCusto } = validarCusto(dados.custo === undefined ? anterior.custo : dados.custo, feitos);
+  const { custo, erros: errosCusto } = validarCusto(dados.custo === undefined ? anterior?.custo : dados.custo, feitos);
   erros.push(
     ...validarPessoa(campos, false),
     ...validarChamado(campos.chamado),
     ...errosCusto,
     ...validarTamanho("obs", campos.obs, LIMITE_TEXTO.obs)
   );
-  return { erros, feitos, metas, campos: { ...campos, data: dados.data, tipos: feitos, maq, custo, status: "realizada" } };
+  return { erros, feitos, metas, campos: { ...campos, data: dados.data, inicio: inicio < dados.data ? inicio : undefined, tipos: feitos, maq, custo, status: "realizada" } };
 }
+
+const soDosTipos = (porTipo, tipos) =>
+  Object.fromEntries(tipos.filter((t) => porTipo?.[t] !== undefined).map((t) => [t, porTipo[t]]));
+
+const ouNada = (objeto) => (Object.keys(objeto).length ? objeto : undefined);
+const SEM_CUSTO = { mo: null, mat: null };
+
+// O programado, só dos tipos que ficaram na visita. Volta se ela for reaberta. `junto` é o id da
+// programação que nasceu da conclusão com o que não foi atendido.
+const planoDosTipos = ({ data, fim, maq, custo, resp, tel, chamado, obs, rest, junto }, tipos) => comCampos({}, {
+  data, fim, resp, tel, chamado, obs, maq: soDosTipos(maq, tipos),
+  custo: Object.fromEntries(tipos.map((t) => [t, custo?.[t] ?? { ...SEM_CUSTO }])),
+  rest: ouNada(soDosTipos(rest, tipos)), junto,
+});
 
 const periodicidades = (ctx, tipos) => Object.fromEntries(tipos.map((t) => [t, configDe(ctx, t).per]));
 
@@ -1441,7 +1563,9 @@ export function concluirProgramacao(ctx, id, dados, { novoId = novoUuid } = {}) 
   });
   if (erros.length) return falha(erros);
 
-  const feita = comCampos(original, { ...campos, meta: metas, per: periodicidades(ctx, feitos), rest: undefined });
+  // Com parcial, a quantidade programada é só o que faltava: não serve como plano se o ciclo mudar.
+  const maqDoPlano = soDosTipos(original.maq, feitos.filter((t) => !ciclo(ctx, lojaId, t, { ate: dados.data }).pend));
+  const feita = comCampos(original, { ...campos, fim: undefined, meta: metas, per: periodicidades(ctx, feitos), rest: undefined, plano: planoDosTipos({ ...original, maq: maqDoPlano }, feitos) });
   const depois = aplicarSalvos(ctx, { registros: [feita] });
   const parciais = feitos.filter((t) => ciclo(depois, lojaId, t).pend);
   const completas = feitos.filter((t) => !parciais.includes(t));
@@ -1454,6 +1578,7 @@ export function concluirProgramacao(ctx, id, dados, { novoId = novoUuid } = {}) 
   let restanteId = null;
   if (seguem.length) {
     restanteId = novoId();
+    feita.plano.junto = restanteId;
     const rest = Object.fromEntries(seguem.filter((t) => parciais.includes(t) || original.rest?.[t]).map((t) => [t, 1]));
     const { criadoEm: _c, atualizadoEm: _a, ...copia } = original;
     registros.push(
@@ -1481,7 +1606,7 @@ export function registrarFeita(ctx, dados, { novoId = novoUuid } = {}) {
   if (!loja || !lojaAtiva(loja)) return falha([erro("loja", "Escolha uma loja do cadastro da preventiva.")]);
   const { erros, feitos, metas, campos } = lerVisita(ctx, { lojaId: loja.id, tipos: tiposDaLoja(loja), registroId: null, dados });
   if (erros.length) return falha(erros);
-  const registro = { id: novoId(), versao: 0, lojaId: loja.id, ...campos, meta: metas, per: periodicidades(ctx, feitos) };
+  const registro = comCampos({ id: novoId(), versao: 0, lojaId: loja.id }, { ...campos, meta: metas, per: periodicidades(ctx, feitos) });
   const registros = comSincronizacao(ctx, [registro], loja.id);
   return sucesso({ registros }, { registro });
 }
@@ -1518,11 +1643,223 @@ export function corrigirRealizada(ctx, id, dados) {
   };
   const corrigida = comCampos(original, {
     ...campos, meta: metas, enc: soFeitos(original.enc), per: soFeitos(original.per),
+    plano: original.plano && planoDosTipos(original.plano, feitos),
   });
   return sucesso(
     { registros: comSincronizacao(ctx, [corrigida, ...outrasVisitas.values()], lojaId) },
     { registro: corrigida }
   );
+}
+
+const SEM_REALIZADA = "Esta preventiva não está mais como realizada.";
+
+// Programação com o que esta conclusão deixou sem atender, se ainda estiver aberta.
+function programacaoJunta(ctx, registro) {
+  const junto = registro.plano?.junto && registroPorId(ctx, registro.plano.junto);
+  return junto && junto.status === "programada" && mesmoId(junto.lojaId, registro.lojaId) ? junto : null;
+}
+
+// Outra programação criada depois só para cobrir o que esta visita deixou.
+function cobreRestanteDa(ctx, registro, t, aberta) {
+  if (!aberta.rest?.[t]) return false;
+  const { ciclos, pend } = ciclo(ctx, registro.lojaId, t);
+  return !!pend && ciclos.at(-1).visitas.some((v) => v.id === registro.id);
+}
+
+// Por que não dá para reabrir agora: { texto, aberta, outros } ou null. `aberta` é a programação que
+// atrapalha; `outros`, os tipos dela que não são desta preventiva.
+export function impedimentoReabrir(ctx, id) {
+  const impedir = (motivo, aberta = null, outros = []) => ({ texto: motivo, aberta, outros });
+  const registro = registroPorId(ctx, id);
+  if (registro?.status !== "realizada") return impedir(SEM_REALIZADA);
+  if (registro.ini) return impedir("Esta data veio do cadastro da loja e nunca foi uma programação. Corrija ou exclua.");
+  const loja = lojaPorId(ctx, registro.lojaId);
+  if (!loja || !lojaAtiva(loja)) return impedir("Esta loja não está no cadastro da preventiva.");
+  if (loja.pausa) return impedir("Loja pausada. Reative a loja antes de reabrir.");
+  const semMaquina = registro.tipos.filter((t) => !tiposDaLoja(loja).includes(t));
+  if (semMaquina.length) {
+    return impedir(`A loja não tem mais ${nomesTipos(semMaquina).toLowerCase()} no cadastro. Corrija o cadastro da loja ou exclua esta preventiva.`);
+  }
+  const junto = programacaoJunta(ctx, registro);
+  for (const t of registro.tipos) {
+    const aberta = abertaDoTipo(ctx, loja.id, t);
+    if (aberta && aberta !== junto && !cobreRestanteDa(ctx, registro, t, aberta)) {
+      return impedir(
+        `A loja já tem programação de ${nomesTipos(aberta.tipos).toLowerCase()} para ${periodoBr(aberta)}.`,
+        aberta, aberta.tipos.filter((x) => !registro.tipos.includes(x))
+      );
+    }
+  }
+  return null;
+}
+
+// Programações que deixam de existir ao reabrir, porque só cobriam o que esta preventiva deixou.
+function absorvidasAoReabrir(ctx, registro) {
+  const junto = programacaoJunta(ctx, registro);
+  return abertasDaLoja(ctx, registro.lojaId).filter((r) => r === junto || r.tipos.every((t) => registro.tipos.includes(t)));
+}
+
+// Junta textos sem repetir um que já está dentro de outro.
+const juntarObs = (partes) =>
+  partes
+    .map(texto)
+    .filter((p, i, todas) => p && !todas.some((o, j) => j !== i && o.includes(p) && (o !== p || j < i)))
+    .join("\n");
+
+// O que a janela propõe: o que estava programado antes de concluir.
+export function sugestaoReabrir(ctx, id) {
+  const registro = registroPorId(ctx, id);
+  if (!registro) return { data: "", fim: "", resp: "", tel: "", obs: "" };
+  const { plano } = registro;
+  const { resp, tel, obs } = plano ?? {};
+  const { inicio, fim } = plano ? periodo(plano) : { inicio: "", fim: "" };
+  return {
+    data: inicio, fim, resp: resp || registro.resp, tel: (resp ? tel : "") || registro.tel,
+    obs: juntarObs([obs ?? registro.obs, ...absorvidasAoReabrir(ctx, registro).map((r) => r.obs)]),
+  };
+}
+
+const partesDoCusto = (custo) => [custo?.mo ?? null, custo?.mat ?? null];
+
+// Marcada como feita por engano: volta a ser programada, com o que estava planejado. `trocas` diz o
+// que alguém preencheu depois e não continua.
+export function reabrirRealizada(ctx, id, dados = {}) {
+  const impedimento = impedimentoReabrir(ctx, id);
+  if (impedimento) return falha([erro("registro", impedimento.texto)]);
+  const original = registroPorId(ctx, id);
+  const { lojaId, plano } = original;
+  const sugestao = sugestaoReabrir(ctx, id);
+  const ler = (campo) => texto(dados[campo] ?? sugestao[campo]);
+  const [data, resp, tel, obs] = ["data", "resp", "tel", "obs"].map(ler);
+  const fim = lerFim(dados.fim, data, plano);
+  // A data original pode já ter passado: ela volta como vencida, que é a situação real.
+  const erros = validarNovoPeriodo(ctx, plano, data, fim);
+  erros.push(...validarPessoa({ resp, tel }, true), ...validarTamanho("obs", obs, LIMITE_TEXTO.obs));
+  if (erros.length) return falha(erros);
+
+  const semEla = { ...ctx, registros: ctx.registros.filter((r) => r.id !== id) };
+  const cadastro = lojaPorId(ctx, lojaId).maq;
+  const junto = programacaoJunta(ctx, original);
+  const absorvidas = absorvidasAoReabrir(ctx, original);
+  const chamado = original.chamado || plano?.chamado || absorvidas.find((r) => r.chamado)?.chamado || "";
+  const trocas = [];
+  const maq = {};
+  const rest = {};
+  const custo = {};
+  for (const t of original.tipos) {
+    const { pend } = ciclo(semEla, lojaId, t);
+    maq[t] = pend?.faltam ?? (plano?.maq[t] || cadastro[t]);
+    if (pend && (!plano || plano.rest?.[t])) rest[t] = 1;
+    // O estimado de antes; o que só a programação do que faltou tem completa o que estava em branco.
+    const doPlano = partesDoCusto((plano ?? original).custo?.[t]);
+    const doResto = partesDoCusto(abertaDoTipo(ctx, lojaId, t)?.custo?.[t]);
+    const [mo, mat] = doPlano.map((valor, i) => valor ?? doResto[i]);
+    custo[t] = { mo, mat };
+    const fora = doResto.filter((valor, i) => valor !== null && valor !== [mo, mat][i]);
+    if (fora.length) {
+      trocas.push(`Custo estimado de ${formatarReais(centavos(fora.reduce((a, b) => a + b, 0)))} em ${NOME_TIPO[t].toLowerCase()}, informado para o que faltou`);
+    }
+    const enc = original.enc?.[t];
+    if (enc) trocas.push(`Encerramento de ${NOME_TIPO[t].toLowerCase()} em ${dataBr(enc.em)}. Motivo registrado: "${enc.motivo}"`);
+  }
+
+  // O que esta conclusão deixou para trás volta para dentro dela.
+  const outras = [];
+  const tipos = [...original.tipos];
+  if (junto) {
+    for (const t of junto.tipos.filter((x) => !tipos.includes(x))) {
+      tipos.push(t);
+      maq[t] = junto.maq[t];
+      custo[t] = junto.custo?.[t] ?? { ...SEM_CUSTO };
+      if (junto.rest?.[t]) rest[t] = 1;
+    }
+  }
+  for (const aberta of absorvidas) {
+    outras.push(cancelado(aberta));
+    // A que nasceu da conclusão é cópia do plano: só interessa o que alguém mudou nela depois.
+    const copia = aberta === junto ? plano : null;
+    const mudou = (campo, valor) => aberta[campo] && aberta[campo] !== copia?.[campo] && aberta[campo] !== valor;
+    const datas = periodoBr(aberta);
+    if (datas !== (copia && periodoBr(copia)) && datas !== textoPeriodo(data, fim)) trocas.push(`Data ${datas}, marcada para o que faltou`);
+    if (mudou("resp", resp) || mudou("tel", tel)) trocas.push(`Responsável ${aberta.resp}, ${aberta.tel}, marcado para o que faltou`);
+    if (mudou("chamado", chamado)) trocas.push(`Chamado ${aberta.chamado}, vinculado ao que faltou`);
+    if (mudou("obs", obs) && !obs.includes(aberta.obs)) trocas.push(`Observação do que faltou: "${aberta.obs}"`);
+  }
+  if (plano?.chamado && plano.chamado !== chamado) trocas.push(`Chamado ${plano.chamado}, que estava na programação`);
+  if (original.obs && !obs.includes(original.obs)) trocas.push(`Observação da conclusão: "${original.obs}"`);
+  for (const aberta of abertasDaLoja(ctx, lojaId).filter((r) => !absorvidas.includes(r))) {
+    const sobram = aberta.tipos.filter((t) => !original.tipos.includes(t));
+    if (sobram.length === aberta.tipos.length) continue;
+    outras.push(comCampos(aberta, {
+      tipos: sobram, maq: soDosTipos(aberta.maq, sobram), custo: soDosTipos(aberta.custo, sobram),
+      rest: ouNada(soDosTipos(aberta.rest, sobram)),
+    }));
+  }
+
+  const noDesk = ctx.chamados?.[chamado];
+  const base = comCampos(original, {
+    data: plano?.data ?? data, fim: plano ? plano.fim : fim > data ? fim : undefined, inicio: undefined, tipos: ordenarTipos(tipos), maq, custo, resp, tel, obs, chamado, status: "programada",
+    rest: ouNada(rest), meta: undefined, per: undefined, enc: undefined, plano: undefined,
+    // Quem reabre já viu que o chamado fechou sem o serviço: não pede para conferir de novo.
+    conferido: noDesk?.fechadoEm && !noDesk.cancelado ? { chamado, em: ctx.hoje } : original.conferido,
+  });
+  const registro = mudarData(ctx, base, data, "Reaberta", fim);
+  return sucesso({ registros: comSincronizacao(semEla, [registro, ...outras], lojaId) }, { registro, trocas });
+}
+
+// Nunca existiu (loja errada, lançada duas vezes): sai das telas e das contas; o banco guarda.
+export function excluirRealizada(ctx, id) {
+  const registro = registroPorId(ctx, id);
+  if (registro?.status !== "realizada") return falha([erro("registro", SEM_REALIZADA)]);
+  return sucesso({ registros: comSincronizacao(ctx, [cancelado(registro)], registro.lojaId) });
+}
+
+function efeitoNoTipo(ctx, depois, loja, t) {
+  const antes = ciclo(ctx, loja.id, t).ultima;
+  const { ultima, limite, prog, pend, sit } = estadoDoTipo(depois, loja, t);
+  const partes = [];
+  if (!ultima) partes.push(pend ? "nenhuma preventiva completa" : "fica sem preventiva realizada");
+  else partes.push(`a última completa ${antes?.id === ultima.id ? "continua sendo" : "passa a ser"} a de ${dataBr(ultima.data)}`);
+  if (pend) partes.push(textoParcial(pend));
+  if (loja.pausa) partes.push("loja pausada, sem próxima data");
+  else if (!lojaAtiva(loja) || !tiposDaLoja(loja).includes(t)) partes.push("fora do cadastro, sem próxima data");
+  else if (prog) partes.push(`programada para ${periodoBr(prog)}${sit === "vencida" ? ", já vencida" : ""}`);
+  else partes.push(limite ? `próxima prevista para ${dataBr(limite)}` : "sem próxima data");
+  return { tipo: t, texto: `${partes.join("; ")}.` };
+}
+
+// Como a loja fica depois de reabrir ou excluir, para mostrar antes de confirmar. O que não continua
+// ao reabrir vem à parte, em `resultado.trocas`.
+export function efeitoDesfazer(ctx, id, resultado) {
+  if (!resultado.corpo) return null;
+  const registro = registroPorId(ctx, id);
+  const depois = aplicarSalvos(ctx, resultado.corpo);
+  const loja = lojaPorId(depois, registro.lojaId);
+  const reaberta = registroPorId(depois, id);
+  const linhas = loja ? (reaberta ?? registro).tipos.map((t) => efeitoNoTipo(ctx, depois, loja, t)) : [];
+  const incluir = (frase) => linhas.push({ texto: frase });
+
+  for (const antes of abertasDaLoja(ctx, registro.lojaId)) {
+    const agora = registroPorId(depois, antes.id);
+    if (!agora) {
+      incluir(`A programação de ${nomesTipos(antes.tipos).toLowerCase()} de ${periodoBr(antes)}, criada para o que faltou, ${reaberta ? "se junta a esta" : "sai do calendário"}.`);
+      continue;
+    }
+    const perdidos = antes.tipos.filter((t) => !agora.tipos.includes(t));
+    if (perdidos.length) {
+      incluir(`${nomesTipos(perdidos)} sai da programação de ${periodoBr(antes)}${reaberta ? " e volta para esta" : ""}; ${nomesTipos(agora.tipos).toLowerCase()} continua nela.`);
+    }
+    for (const t of agora.tipos.filter((x) => agora.maq[x] !== antes.maq[x])) {
+      incluir(`A programação de ${periodoBr(antes)} passa de ${antes.maq[t]} para ${agora.maq[t]} em ${NOME_TIPO[t].toLowerCase()}.`);
+    }
+  }
+  for (const antes of realizadasDaLoja(ctx, registro.lojaId).filter((r) => r.id !== id)) {
+    const agora = registroPorId(depois, antes.id);
+    for (const t of antes.tipos.filter((x) => antes.enc?.[x] && !agora.enc?.[x])) {
+      incluir(`O encerramento de ${NOME_TIPO[t].toLowerCase()} de ${dataBr(antes.data)} deixa de valer, porque a contagem muda. Motivo registrado: ${antes.enc[t].motivo}`);
+    }
+  }
+  return linhas;
 }
 
 // A próxima passa a contar da última visita feita neste ciclo.

@@ -1,12 +1,12 @@
 // Concluir uma programação, corrigir uma realizada e registrar uma preventiva já feita.
 import {
   NOME_TIPO, SEMANA, abertasDaLoja, concluirProgramacao, corrigirRealizada, dataBr, dataValida, diaDaSemana, diasEntre,
-  limiteMaquinas, lojaAtiva, lojaPorId, nomesTipos, pedeConferencia, previaConclusao, registrarFeita, telefoneParaNome,
+  inicioSugerido, limiteMaquinas, lojaAtiva, lojaPorId, nomesTipos, pedeConferencia, periodo, periodoBr, previaConclusao, registrarFeita, telefoneParaNome,
   textoParcial, textoPrazo, tiposDaLoja,
 } from "../../lib/preventivaClima.js";
 import {
-  Campo, CampoChamado, CampoData, CampoObs, CamposPessoa, Custos, Erro, JanelaVazia, Moldura, Obrigatorio, Quantidade,
-  atributos, baseCustos, invalido, lerCustos, useFormulario, useRegistro,
+  Campo, CampoChamado, CampoObs, CamposPeriodo, CamposPessoa, Custos, Erro, JanelaVazia, Moldura, Obrigatorio,
+  Quantidade, atributos, baseCustos, invalido, lerCustos, useFormulario, useRegistro,
 } from "./JanelaBase.jsx";
 import { FECHADA_FORA, LinhaDaLoja } from "./JanelaProgramacao.jsx";
 
@@ -24,9 +24,10 @@ function montarBase(ctx, { tipo, lojaId: lojaInicial }, registro, d) {
   if (tipo === "concluir") {
     // Chamado fechado: o dia do fechamento é a melhor pista. Programação vencida: melhor perguntar.
     const fechado = pedeConferencia(ctx, registro) ? ctx.chamados[registro.chamado].fechadoEm.slice(0, 10) : "";
-    base.data = fechado && fechado <= ctx.hoje ? fechado : registro.data < ctx.hoje ? "" : ctx.hoje;
+    base.data = fechado && fechado <= ctx.hoje ? fechado : periodo(registro).fim < ctx.hoje ? "" : ctx.hoje;
   }
   const data = d.data ?? base.data;
+  base.inicio = inicioSugerido(registro, data);
   for (const t of registro?.tipos ?? (loja ? tiposDaLoja(loja) : [])) {
     const { pend, maximo } = limiteMaquinas(ctx, { lojaId, tipo: t, registroId: registro?.id, data });
     const doRegistro = tipo === "corrigir" ? registro.maq[t] : Math.min(registro?.maq[t] ?? maximo, maximo);
@@ -43,13 +44,13 @@ function montarBase(ctx, { tipo, lojaId: lojaInicial }, registro, d) {
 
 function quemSegue(prog) {
   if (!prog) return "continua pendente, sem nova data";
-  return `continua programado para ${dataBr(prog.data)}${prog.resp ? ` com ${prog.resp}` : ""}`;
+  return `continua programado para ${periodoBr(prog)}${prog.resp ? ` com ${prog.resp}` : ""}`;
 }
 
 function Previa({ ctx, registroId, lojaId, data, maq }) {
   const { erros, tipos } = previaConclusao(ctx, { registroId, lojaId, data, maq });
   if (erros.length) {
-    return <>{data ? "Corrija a data e as quantidades" : "Informe a data realizada"} para calcular a próxima preventiva.</>;
+    return <>{data ? "Corrija a data e as quantidades" : "Informe o dia em que terminou"} para calcular a próxima preventiva.</>;
   }
   const completas = tipos.filter((t) => t.situacao === "completa");
   const datas = [...new Set(completas.map((t) => t.proxima))].sort();
@@ -64,7 +65,7 @@ function Previa({ ctx, registroId, lojaId, data, maq }) {
             <strong className="pvc-j-grande">{dataBr(proxima)}</strong>{" "}
             <span className="pvc-dica">
               {nomesTipos(doDia.map((t) => t.tipo))}, {SEMANA[diaDaSemana(proxima)]}, {textoPrazo(diasEntre(ctx.hoje, proxima))}.
-              {marcada ? ` Já há programação para ${dataBr(marcada.data)}.` : " Entra no calendário como prevista, para você programar."}
+              {marcada ? ` Já há programação para ${periodoBr(marcada)}.` : " Entra no calendário como prevista, para você programar."}
             </span>
           </div>
         );
@@ -114,7 +115,7 @@ function FormConclusao({ busca, ...props }) {
 
   function enviar() {
     const dados = {
-      data, maq, custo: lerCustos(f, atendidos),
+      inicio: f.valor("inicio"), data, maq, custo: lerCustos(f, atendidos),
       ...Object.fromEntries(["resp", "tel", "chamado", "obs"].map((c) => [c, f.valor(c)])),
     };
     const operacoes = {
@@ -128,15 +129,15 @@ function FormConclusao({ busca, ...props }) {
   const dicaData = {
     concluir: registro && pedeConferencia(ctx, registro)
       ? "Sugerida pelo fechamento do chamado no Desk. Pode alterar."
-      : registro?.data < ctx.hoje && "A data programada já passou. Informe o dia em que foi feita.",
-    registrar: "O dia em que a última foi feita.",
+      : registro && periodo(registro).fim < ctx.hoje && "A data programada já passou. Informe o dia em que terminou.",
+    registrar: "O dia em que a última terminou.",
   }[tipo];
 
   return (
     <Moldura f={f} titulo={textos.titulo} acao={textos.acao} onEnviar={enviar} bloqueio={bloqueio} rodape={<Obrigatorio />}>
       {registro && (
         <LinhaDaLoja loja={loja}>
-          {tipo === "corrigir" ? "Realizada em" : "Programada para"} {dataBr(registro.data)}{registro.resp && `, ${registro.resp}`}{registro.tel && `, ${registro.tel}`}.
+          {tipo === "corrigir" ? "Realizada em" : "Programada para"} {periodoBr(registro)}{registro.resp && `, ${registro.resp}`}{registro.tel && `, ${registro.tel}`}.
         </LinhaDaLoja>
       )}
       <div className="pvc-j-grade">
@@ -150,12 +151,15 @@ function FormConclusao({ busca, ...props }) {
         )}
         {abertas.map((r) => (
           <div className="pvc-j-largo pvc-aviso" key={r.id}>
-            Esta loja tem {nomesTipos(r.tipos).toLowerCase()} programado para {dataBr(r.data)}. Se foi essa visita,{" "}
+            Esta loja tem {nomesTipos(r.tipos).toLowerCase()} programado para {periodoBr(r)}. Se foi essa visita,{" "}
             <button type="button" className="pvc-btn-link" onClick={() => f.trocarPara({ tipo: "concluir", id: r.id })}>conclua a programação</button>.
           </div>
         ))}
-        <CampoData f={f} rotulo="Data realizada" obrig max={ctx.hoje} dica={dicaData} />
-        <fieldset tabIndex={-1} data-invalido={invalido(f, "maqs") || undefined} aria-describedby="pvc-j-maqs-erro">
+        <CamposPeriodo
+          f={f} inicio="inicio" fim="data" rotulos={["Início da execução", "Fim da execução"]} max={ctx.hoje}
+          dicas={{ inicio: "Se foi um dia só, deixe igual ao fim.", fim: <>{dicaData} A próxima conta a partir do fim.</> }}
+        />
+        <fieldset className="pvc-j-largo" tabIndex={-1} data-invalido={invalido(f, "maqs") || undefined} aria-describedby="pvc-j-maqs-erro">
           <legend>Máquinas atendidas<span className="pvc-j-obrig" aria-hidden="true"> *</span></legend>
           {!loja && <p className="pvc-dica">Escolha a loja para ver as máquinas cadastradas.</p>}
           {loja && !tipos.length && (

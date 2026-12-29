@@ -1,7 +1,8 @@
 // frontend/src/components/preventivaClima/Mapa.jsx
 import { useMemo, useState } from "react";
 import {
-  MESES_CURTOS, NOME_TIPO, dataBr, inicioDaJanela, linhasMapa, lojaAtiva, mesMais, pedeConferencia, plural, textoPrazo, totalMaquinas,
+  MESES_CURTOS, NOME_TIPO, inicioDaJanela, linhasMapa, lojaAtiva, mesMais, pedeConferencia, plural, textoPeriodo,
+  textoQuando, totalMaquinas,
 } from "../../lib/preventivaClima.js";
 import {
   AcoesEstado, Icone, Link, Mantidas, Pendencia, Selo, TextoPausa, Vazio, descreverItem, notaPrazoDoEstado,
@@ -28,8 +29,8 @@ function CelulaProxima({ ctx, loja, estados, onAbrir }) {
     return (
       <div className="pvc-um" key={e.tipos.join("")}>
         <div className="pvc-prox">
-          <span className={`pvc-prox-data ${classe}`}>{e.proxima ? dataBr(e.proxima) : "Sem data"}</span>
-          {e.proxima && <span className={`pvc-nb ${classe}`}>{textoPrazo(e.falta)}</span>}
+          <span className={`pvc-prox-data ${classe}`}>{e.proxima ? textoPeriodo(e.proxima, e.fim) : "Sem data"}</span>
+          {e.proxima && <span className={`pvc-nb ${classe}`}>{textoQuando(ctx.hoje, e.proxima, e.fim)}</span>}
         </div>
         <div className="pvc-prox">
           <Selo situacao={e.sit} />
@@ -89,7 +90,7 @@ export function Mapa({ ctx, filtros, situacao, acoes, onLimpar }) {
         {LEGENDA.map(([s, rotulo]) => (
           <li key={s}><span className={`pvc-marca pvc-m-${s}`}><Icone situacao={s} />12</span>{rotulo}</li>
         ))}
-        <li>O número é o dia.</li>
+        <li>O número é o dia. Dois números são o início e o fim.</li>
         <li><b>C</b> climatizador, <b>A</b> ar-condicionado. Sem letra: a loja toda.</li>
       </ul>
       {!linhas.length ? <Vazio onLimpar={onLimpar} /> : (
@@ -138,7 +139,7 @@ export function Mapa({ ctx, filtros, situacao, acoes, onLimpar }) {
                                     : acoes.abrirItem(item)
                                 }
                               >
-                                <Icone situacao={item.situacao} />{item.data.slice(8)}{item.letra && <small>{item.letra}</small>}
+                                <Icone situacao={item.situacao} />{item.inicio.slice(8)}{item.fim > item.inicio && `–${item.fim.slice(8)}`}{item.letra && <small>{item.letra}</small>}
                               </button>
                             ))}
                           </div>

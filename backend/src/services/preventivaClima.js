@@ -34,6 +34,7 @@ export const LIMITES = {
   motivo: 500,
   mudancas: 200,
   pausas: 200,
+  diasPeriodo: 60,
 };
 
 export const MENSAGEM_CONFLITO = "Esta informação foi alterada em outra tela. Atualize e tente de novo.";
@@ -68,6 +69,7 @@ const erroConflito = () => new ErroPreventiva(MENSAGEM_CONFLITO, { status: 409, 
 // ---------------------------------------------------------------------------------------------
 
 const ehObjeto = (valor) => valor !== null && typeof valor === "object" && !Array.isArray(valor);
+const semVazios = (objeto) => Object.fromEntries(Object.entries(objeto).filter(([, valor]) => valor !== undefined));
 const ausente = (valor) => valor === undefined || valor === null;
 const ehInteiro = (valor, min, max) => Number.isInteger(valor) && valor >= min && valor <= max;
 
@@ -83,6 +85,19 @@ export function dataValida(valor) {
 function normalizarData(valor, rotulo) {
   if (!dataValida(valor)) falhar(`${rotulo} inválida.`);
   return valor;
+}
+
+// Uma preventiva dura um ou mais dias. Devolve a outra ponta do período, ou undefined se é o mesmo dia.
+function normalizarPeriodo(inicio, fim, opcional) {
+  if (ausente(opcional === "fim" ? fim : inicio)) return undefined;
+  normalizarData(inicio, "Data de início");
+  normalizarData(fim, "Data de fim");
+  if (fim < inicio) falhar("O fim não pode ser antes do início.");
+  if ((Date.parse(fim) - Date.parse(inicio)) / 86_400_000 >= LIMITES.diasPeriodo) {
+    falhar(`O período pode ter até ${LIMITES.diasPeriodo} dias.`);
+  }
+  if (fim === inicio) return undefined;
+  return opcional === "fim" ? fim : inicio;
 }
 
 function normalizarTexto(valor, rotulo, limite, { obrigatorio = false } = {}) {
@@ -204,6 +219,19 @@ export function normalizarLoja(entrada, salva = {}) {
   return saida;
 }
 
+function normalizarCustos(entrada, tipos) {
+  const custos = ausente(entrada) ? {} : normalizarObjeto(entrada, "Custo");
+  const custo = {};
+  for (const tipo of tipos) {
+    const valores = ausente(custos[tipo]) ? {} : normalizarObjeto(custos[tipo], "Custo");
+    custo[tipo] = {
+      mo: normalizarValor(valores.mo, `Mão de obra de ${NOME_TIPO[tipo]}`),
+      mat: normalizarValor(valores.mat, `Material de ${NOME_TIPO[tipo]}`),
+    };
+  }
+  return custo;
+}
+
 // Registro completo (não parcial), montado por lista de campos. `aceitaC` é da loja; um registro
 // que já tinha climatizador pode ser corrigido mesmo que a loja tenha deixado de aceitar.
 export function normalizarRegistro(entrada, { hoje, aceitaC, atual = null }) {
@@ -230,15 +258,7 @@ export function normalizarRegistro(entrada, { hoje, aceitaC, atual = null }) {
     }
   }
 
-  const custos = ausente(entrada.custo) ? {} : normalizarObjeto(entrada.custo, "Custo");
-  const custo = {};
-  for (const tipo of tipos) {
-    const valores = ausente(custos[tipo]) ? {} : normalizarObjeto(custos[tipo], "Custo");
-    custo[tipo] = {
-      mo: normalizarValor(valores.mo, `Mão de obra de ${NOME_TIPO[tipo]}`),
-      mat: normalizarValor(valores.mat, `Material de ${NOME_TIPO[tipo]}`),
-    };
-  }
+  const custo = normalizarCustos(entrada.custo, tipos);
 
   const registro = {
     tipos,
@@ -254,6 +274,9 @@ export function normalizarRegistro(entrada, { hoje, aceitaC, atual = null }) {
 
   // Opcionais: só entram quando têm conteúdo.
   const opcionais = {
+    // Programada: `data` é o início. Realizada: `data` é o fim, que conta para a próxima.
+    fim: realizada ? undefined : normalizarPeriodo(data, entrada.fim, "fim"),
+    inicio: realizada ? normalizarPeriodo(entrada.inicio, data, "inicio") : undefined,
     meta,
     enc: porTipo(entrada.enc, tipos, "Encerramento", (enc) => {
       normalizarObjeto(enc, "Encerramento");
@@ -276,6 +299,7 @@ export function normalizarRegistro(entrada, { hoje, aceitaC, atual = null }) {
       para: normalizarData(m.para, "Mudança de data: data nova"),
       em: normalizarData(m.em, "Mudança de data: dia da mudança"),
       motivo: normalizarMotivo(m.motivo),
+      ...semVazios({ deFim: normalizarPeriodo(m.de, m.deFim, "fim"), paraFim: normalizarPeriodo(m.para, m.paraFim, "fim") }),
     }));
     if (mud.length > 0) opcionais.mud = mud;
   }
@@ -284,11 +308,29 @@ export function normalizarRegistro(entrada, { hoje, aceitaC, atual = null }) {
     if (chamado) opcionais.conferido = { chamado, em: normalizarData(entrada.conferido.em, "Data da conferência") };
   }
   if (realizada && entrada.ini === true) opcionais.ini = true;
-
-  for (const [campo, valor] of Object.entries(opcionais)) {
-    if (valor !== undefined) registro[campo] = valor;
+  // O que estava programado antes de concluir; é o que volta se a preventiva for reaberta.
+  if (realizada && !ausente(entrada.plano)) {
+    const plano = normalizarObjeto(entrada.plano, "Programação original");
+    opcionais.plano = {
+      data: normalizarData(plano.data, "Data programada original"),
+      maq: porTipo(plano.maq, tipos, "Máquinas programadas", normalizarQuantidade) ?? {},
+      custo: normalizarCustos(plano.custo, tipos),
+      resp: normalizarTexto(plano.resp, "Responsável original", LIMITES.resp),
+      tel: normalizarTexto(plano.tel, "Telefone original", LIMITES.tel),
+      chamado: normalizarChamado(plano.chamado),
+      obs: normalizarTexto(plano.obs, "Observação original", LIMITES.obs),
+      ...semVazios({ fim: normalizarPeriodo(plano.data, plano.fim, "fim") }),
+    };
+    const rest = porTipo(plano.rest, tipos.filter((tipo) => plano.rest?.[tipo]), "Restante original", () => 1);
+    if (rest) opcionais.plano.rest = rest;
+    // Programação que nasceu desta conclusão, com o que não foi atendido.
+    if (!ausente(plano.junto)) {
+      if (typeof plano.junto !== "string" || !PADRAO_UUID.test(plano.junto)) falhar("Programação original: restante inválido.");
+      opcionais.plano.junto = plano.junto.toLowerCase();
+    }
   }
-  return registro;
+
+  return { ...registro, ...semVazios(opcionais) };
 }
 
 // ---------------------------------------------------------------------------------------------

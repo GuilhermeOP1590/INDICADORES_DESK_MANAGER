@@ -100,7 +100,7 @@ function Revisao({ f, marcados, itens }) {
         </div>
       )}
       <p className="pvc-dica" role="status">
-        {porTipo.length ? `Avisos: ${porTipo.map(([n, texto]) => `${n} ${texto}`).join(", ")}.` : "Nenhum aviso nas datas escolhidas."}
+        {porTipo.length ? `Avisos: ${porTipo.map(([n, texto]) => `${n} ${texto}`).join(", ")}.` : "Nenhum aviso nas datas escolhidas."} Cada loja entra com um dia; para mais dias, edite depois.
       </p>
       <table className="pvc-tabela pvc-j-tabela" onKeyDown={enterVaiAoProximo}>
         <thead><tr><th scope="col">Loja</th><th scope="col">Equipamento e máquinas</th><th scope="col">Data programada</th><th scope="col">Avisos</th><th scope="col"><span className="pvc-sr">Ações</span></th></tr></thead>

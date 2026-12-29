@@ -1,10 +1,12 @@
 // Chamado do Desk: vincular ou trocar o número, e conferir a preventiva quando ele fecha no Desk.
 import { useState } from "react";
 import {
-  conferirNaoFeita, dataBr, diasEntre, lojaPorId, nomesTipos, pedeConferencia, sugestaoProgramacao, textoPrazo, vincularChamado,
+  conferirNaoFeita, dataBr, diasEntre, fimSugerido, lojaPorId, nomesTipos, pedeConferencia, periodo, periodoBr,
+  sugestaoProgramacao, textoPrazo, vincularChamado,
 } from "../../lib/preventivaClima.js";
 import {
-  AvisosDaData, CampoChamado, CampoData, CampoObs, CampoTexto, JanelaVazia, Moldura, useFormulario, useRegistro,
+  AvisosDaData, CampoChamado, CampoObs, CampoTexto, CamposPeriodo, JanelaVazia, Moldura, useFormulario,
+  useRegistro,
 } from "./JanelaBase.jsx";
 import { FECHADA_FORA, LinhaDaLoja } from "./JanelaProgramacao.jsx";
 
@@ -25,7 +27,7 @@ export function JanelaChamado(props) {
       )}
     >
       <LinhaDaLoja loja={lojaPorId(ctx, registro.lojaId)}>
-        {nomesTipos(registro.tipos)}, {registro.status === "realizada" ? "realizada em" : "programada para"} {dataBr(registro.data)}.
+        {nomesTipos(registro.tipos)}, {registro.status === "realizada" ? "realizada em" : "programada para"} {periodoBr(registro)}.
       </LinhaDaLoja>
       <CampoChamado f={f} lojaId={registro.lojaId} registroId={registro.id} obrig dica="Número como aparece no Desk. Fechar o chamado não conclui a preventiva." />
     </Moldura>
@@ -48,6 +50,7 @@ function Pergunta({ registro, onNaoFeita, ...props }) {
   const info = ctx.chamados?.[registro.chamado];
   const aberta = registro.status === "programada";
   const { conferido } = registro;
+  const vencida = periodo(registro).fim < ctx.hoje;
   return (
     <Moldura f={f} titulo={registro.chamado ? `Chamado ${registro.chamado}` : "Conferir preventiva"} largura={560}>
       <dl className="pvc-j-dados">
@@ -56,8 +59,8 @@ function Pergunta({ registro, onNaoFeita, ...props }) {
         <dt>Loja</dt><dd>{lojaPorId(ctx, registro.lojaId)?.nome}</dd>
         <dt>Preventiva</dt>
         <dd>
-          {nomesTipos(registro.tipos)}, {aberta ? "programada para" : "realizada em"} {dataBr(registro.data)}
-          {aberta && registro.data < ctx.hoje && <span className="pvc-critico"> ({textoPrazo(diasEntre(ctx.hoje, registro.data))})</span>}
+          {nomesTipos(registro.tipos)}, {aberta ? "programada para" : "realizada em"} {periodoBr(registro)}
+          {aberta && vencida && <span className="pvc-critico"> ({textoPrazo(diasEntre(ctx.hoje, periodo(registro).fim))})</span>}
         </dd>
         <dt>Responsável</dt><dd>{registro.resp || "não informado"}{registro.tel && <>, <a href={`tel:${registro.tel.replace(/[^\d+]/g, "")}`}>{registro.tel}</a></>}</dd>
       </dl>
@@ -85,11 +88,14 @@ function Pergunta({ registro, onNaoFeita, ...props }) {
 function FormNaoFeita({ busca, onVoltar, ...props }) {
   const { ctx } = props;
   const { registro, existe } = busca;
-  const f = useFormulario(props, () => ({ chamado: registro.chamado, obs: registro.obs }));
+  const f = useFormulario(props, (d) => ({ chamado: registro.chamado, obs: registro.obs, fim: fimSugerido(registro, d.data) }));
   const data = f.valor("data");
-  const passou = registro.data < ctx.hoje;
+  const fim = f.valor("fim");
+  const de = data || (fim ? registro.data : "");
+  const mudou = !!de && (de !== registro.data || (fim || de) !== periodo(registro).fim);
+  const passou = periodo(registro).fim < ctx.hoje;
   function enviar() {
-    f.enviar(conferirNaoFeita(ctx, registro.id, Object.fromEntries(["data", "motivo", "chamado", "obs"].map((c) => [c, f.valor(c)]))));
+    f.enviar(conferirNaoFeita(ctx, registro.id, Object.fromEntries(["data", "fim", "motivo", "chamado", "obs"].map((c) => [c, f.valor(c)]))));
   }
   return (
     <Moldura
@@ -100,11 +106,12 @@ function FormNaoFeita({ busca, onVoltar, ...props }) {
         {nomesTipos(registro.tipos)}. A preventiva continua aberta e a conferência de hoje fica registrada.
       </LinhaDaLoja>
       <div className="pvc-j-grade">
-        <CampoData
-          f={f} rotulo="Nova data" opcional largo min={ctx.hoje} dica={`Em branco, continua em ${dataBr(registro.data)}${passou ? " e vencida" : ""}.`}
-          depois={<AvisosDaData f={f} data={data} resp={registro.resp} lojaId={registro.lojaId} limite={sugestaoProgramacao(ctx, registro.lojaId, registro.tipos)?.limite} />}
+        <CamposPeriodo
+          f={f} rotulos={["Novo início", "Novo fim"]} opcional min={ctx.hoje}
+          dicas={{ inicio: `Em branco, continua em ${periodoBr(registro)}${passou ? " e vencida" : ""}.`, fim: "Acompanha o início. Se só o fim mudou, preencha só ele." }}
+          depois={<AvisosDaData f={f} data={de} fim={fim} resp={registro.resp} lojaId={registro.lojaId} limite={sugestaoProgramacao(ctx, registro.lojaId, registro.tipos)?.limite} />}
         />
-        <CampoTexto f={f} campo="motivo" rotulo="Motivo" opcional largo maxLength={500} dica="Fica guardado junto da mudança de data." entrada={{ disabled: !data || data === registro.data }} />
+        <CampoTexto f={f} campo="motivo" rotulo="Motivo" opcional largo maxLength={500} dica="Fica guardado junto da mudança de data." entrada={{ disabled: !mudou }} />
         <CampoChamado f={f} lojaId={registro.lojaId} registroId={registro.id} largo dica="Troque se abriram outro. Apague para vincular depois." />
         <CampoObs f={f} />
       </div>

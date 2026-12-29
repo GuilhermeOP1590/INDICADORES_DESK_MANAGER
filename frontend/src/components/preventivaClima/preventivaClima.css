@@ -470,6 +470,7 @@ button.pvc-marca:hover { box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 4px var(-
   .pvc-tabela thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .pvc-tabela tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; }
   .pvc-tabela td, .pvc-tabela .pvc-num { display: block; border: 0 !important; padding: 0 !important; text-align: left; min-width: 0; }
+  .pvc-tabela td[data-r="Data"] .pvc-nb { white-space: normal; }
   .pvc-tabela td[data-r]::before { content: attr(data-r); display: block; font-size: 11px; color: var(--text-secondary); }
   .pvc-tabela .pvc-cheio { grid-column: 1 / -1; }
   .pvc-lista tr.pvc-segue { margin-bottom: 0; border-bottom: 0; border-radius: 10px 10px 0 0; }

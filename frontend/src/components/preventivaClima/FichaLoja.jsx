@@ -1,10 +1,10 @@
 // frontend/src/components/preventivaClima/FichaLoja.jsx
 import { useState } from "react";
 import {
-  custoDoRegistro, dataBr, estadosDaLoja, formatarReais, lojaAtiva, lojaPorId, nomesTipos, notasDoCiclo, plural, realizadasDaLoja,
+  custoDoRegistro, dataBr, estadosDaLoja, formatarReais, lojaAtiva, lojaPorId, nomesTipos, notasDoCiclo, periodoBr, plural, realizadasDaLoja,
   somarMeses, totalMaquinas, totalizarCustos,
 } from "../../lib/preventivaClima.js";
-import { CartaoEstado, Chamado, Custo, Link, Maquinas, Remarcada, Responsavel, textoConferido } from "./Comuns.jsx";
+import { AcoesRealizada, CartaoEstado, Chamado, Custo, Link, Maquinas, Remarcada, Responsavel, textoConferido } from "./Comuns.jsx";
 import { Dialogo } from "./Dialogo.jsx";
 import { LinhaTempo } from "./LinhaTempo.jsx";
 
@@ -37,18 +37,18 @@ function TabelaHistorico({ ctx, realizadas, acoes }) {
         <tbody>
           {(todas ? realizadas : realizadas.slice(0, PRIMEIRAS)).map((r) => (
             <tr key={r.id}>
-              <td data-r="Data"><b className="pvc-nb">{dataBr(r.data)}</b></td>
+              <td data-r="Data"><b className="pvc-nb">{periodoBr(r)}</b></td>
               <td data-r="Equipamento">{nomesTipos(r.tipos)}</td>
               <td data-r="Máquinas"><Maquinas registro={r} /></td>
               <td data-r="Responsável"><Responsavel registro={r} /></td>
-              <td data-r="Chamado"><Chamado registro={r} sobre={dataBr(r.data)} onAbrir={acoes.abrirJanela} /></td>
+              <td data-r="Chamado"><Chamado registro={r} sobre={periodoBr(r)} onAbrir={acoes.abrirJanela} /></td>
               <td data-r="Custo" className="pvc-num"><Custo registro={r} /></td>
               <td data-r="Observação" className="pvc-cheio">
                 {notasDoCiclo(ctx, r).map((n) => <div key={n} className="pvc-parcial">{n}</div>)}
                 <span className="pvc-obs">{r.obs || "Sem observação"}</span>
                 {r.mud?.length > 0 && <div><Remarcada registro={r} onAbrir={acoes.abrirRemarcacoes} /></div>}
               </td>
-              <td data-r="Ações"><Link sobre={dataBr(r.data)} onClick={() => acoes.abrirJanela({ tipo: "corrigir", id: r.id })}>Corrigir</Link></td>
+              <td data-r="Ações" className="pvc-cheio"><AcoesRealizada registro={r} sobre={periodoBr(r)} onAbrir={acoes.abrirJanela} /></td>
             </tr>
           ))}
         </tbody>
@@ -94,7 +94,7 @@ export function FichaLoja({ ctx, lojaId, acoes, onFechar, onVoltar }) {
           <Link onClick={cadastro}>Corrigir cadastro</Link>
         </div>
         <div className="pvc-cartao">
-          <span className="pvc-meta">Última realizada</span><span className="pvc-valor">{ultima ? dataBr(ultima.data) : "Nenhuma"}</span>
+          <span className="pvc-meta">Última realizada</span><span className="pvc-valor">{ultima ? periodoBr(ultima) : "Nenhuma"}</span>
           <span className="pvc-meta">{ultima ? nomesTipos(tiposDaUltima) : "sem histórico"}</span>
         </div>
         <div className="pvc-cartao">

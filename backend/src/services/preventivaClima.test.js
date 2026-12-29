@@ -192,6 +192,45 @@ test("registro gravado por lista de campos; realizada aceita responsável e tele
   assert.equal((await servico.salvar({ lojas: [{ id: "10", maq: { A: 2 } }] })).lojas[0].versao, 1);
 });
 
+test("plano: guardado só na realizada e só dos tipos dela; reaberta volta a programada sem ele", async () => {
+  const { servico } = montar();
+  const plano = { data: "2026-12-15", maq: { C: 2, A: 3 }, custo: { A: { mo: 10 } }, invasor: 1, resp: "Bia", rest: { A: 1, C: 1 }, junto: "00000000-0000-4000-8000-00000000000A" };
+  const entrada = realizada({ tipos: ["A"], maq: { A: 1 }, meta: { A: 3 }, plano });
+  const { registros: [feita] } = await servico.salvar({ registros: [entrada] });
+  assert.deepEqual(feita.plano, { data: "2026-12-15", maq: { A: 3 }, custo: { A: { mo: 10, mat: null } }, resp: "Bia", tel: "", chamado: "", obs: "",
+    rest: { A: 1 }, junto: "00000000-0000-4000-8000-00000000000a" });
+  const { registros: [reaberta] } = await servico.salvar({
+    registros: [{ ...feita, status: "programada", data: "2026-12-15", resp: "Ana", tel: "(31) 99999-0000" }],
+  });
+  assert.equal(reaberta.status, "programada");
+  assert.equal(reaberta.plano, undefined);
+  await assert.rejects(servico.salvar({ registros: [realizada({ plano: { data: "x" } })] }), /original inválida/);
+  await assert.rejects(servico.salvar({ registros: [realizada({ plano: { data: "2026-12-15", junto: "x" } })] }), /restante inválido/);
+});
+
+test("período: fim só na programada, início só na realizada, mesmo dia não grava e limites", async () => {
+  const { servico } = montar();
+  const gravar = async (registro) => (await servico.salvar({ registros: [registro] })).registros[0];
+  const p = await gravar(programada({
+    data: "2027-01-05", fim: "2027-01-07", inicio: "2027-01-01",
+    mud: [{ de: "2027-01-01", deFim: "2027-01-02", para: "2027-01-05", paraFim: "2027-01-07", em: "2026-12-29", motivo: "" }],
+  }));
+  assert.deepEqual([p.data, p.fim, p.inicio, p.mud[0].deFim, p.mud[0].paraFim], ["2027-01-05", "2027-01-07", undefined, "2027-01-02", "2027-01-07"]);
+  const invalidos = [
+    [programada({ data: "2027-01-05", fim: "2027-01-04" }), /fim não pode ser antes/],
+    [programada({ data: "2027-01-05", fim: "x" }), /Data de fim inválida/],
+    [programada({ data: "2027-01-05", fim: "2027-03-06" }), /até 60 dias/],
+    [realizada({ data: "2026-12-20", inicio: "2026-12-21" }), /fim não pode ser antes/],
+    [realizada({ plano: { data: "2026-12-15", fim: "2026-12-14" } }), /fim não pode ser antes/],
+  ];
+  for (const [registro, mensagem] of invalidos) await assert.rejects(servico.salvar({ registros: [registro] }), mensagem);
+  const id = "00000000-0000-4000-8000-0000000000f1";
+  const r = await gravar(realizada({ id, data: "2026-12-20", inicio: "2026-12-18", fim: "2026-12-30", plano: { data: "2026-12-15", fim: "2026-12-16" } }));
+  assert.deepEqual([r.inicio, r.data, r.fim, r.plano.fim], ["2026-12-18", "2026-12-20", undefined, "2026-12-16"]);
+  const umDia = await gravar(realizada({ id, versao: 1, data: "2026-12-20", inicio: "2026-12-20" }));
+  assert.ok(!("inicio" in umDia));
+});
+
 test("409: versão divergente não grava nada, nem os outros itens do lote", async () => {
   const { servico, repositorio } = montar();
   const r = programada();

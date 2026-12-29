@@ -1,8 +1,8 @@
 // frontend/src/components/preventivaClima/Programacoes.jsx
 import { useMemo } from "react";
 import {
-  NOME_TIPO, custoDoRegistro, dataBr, diasEntre, formatarReais, listaProgramacoes, notaDoPrazo, pedeConferencia, plural,
-  textoPendencia, textoPrazo, totalizarCustos,
+  NOME_TIPO, custoDoRegistro, formatarReais, listaProgramacoes, notaDoPrazo, pedeConferencia, plural,
+  textoPendencia, textoPeriodo, textoQuando, totalizarCustos,
 } from "../../lib/preventivaClima.js";
 import { AvisoConferir, Chamado, Custo, Link, Maquinas, Remarcada, Responsavel, Selo, Vazio, textoConferido } from "./Comuns.jsx";
 
@@ -19,7 +19,8 @@ function AcoesDaLinha({ item, quem, onAbrir }) {
 
 function Linha({ ctx, item, acoes }) {
   const { registro, loja } = item;
-  const quem = `${loja.nome}, ${dataBr(item.data)}`;
+  const datas = textoPeriodo(item.inicio, item.fim);
+  const quem = `${loja.nome}, ${datas}`;
   const parcial = item.parcial ? textoPendencia(ctx, loja.id, item.tipos) : "";
   const prazo = notaDoPrazo(item, ctx.hoje);
   const conferir = pedeConferencia(ctx, registro);
@@ -33,9 +34,9 @@ function Linha({ ctx, item, acoes }) {
         </td>
         <td data-r="Equipamento">{item.tipos.map((t) => <div key={t} className="pvc-nb">{NOME_TIPO[t]}</div>)}</td>
         <td data-r="Data">
-          <b className="pvc-nb">{dataBr(item.data)}</b>
+          <b className="pvc-nb">{datas}</b>
           {item.situacao !== "pausada" && (
-            <div className={`pvc-meta ${item.situacao === "vencida" ? "pvc-critico" : ""}`}>{textoPrazo(diasEntre(ctx.hoje, item.data))}</div>
+            <div className={`pvc-meta ${item.situacao === "vencida" ? "pvc-critico" : ""}`}>{textoQuando(ctx.hoje, item.inicio, item.fim)}</div>
           )}
         </td>
         <td data-r="Responsável">{registro ? <Responsavel registro={registro} /> : semRegistro}</td>
