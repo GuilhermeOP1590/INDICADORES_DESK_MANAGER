@@ -4,11 +4,13 @@ import { SubTabs } from "../components/SubTabs.jsx";
 import { PcmPessoasTab } from "../components/PcmPessoasTab.jsx";
 import { PcmAtribuicoesTab } from "../components/PcmAtribuicoesTab.jsx";
 import { PcmPorGrupoTab } from "../components/PcmPorGrupoTab.jsx";
+import { PreventivaClimatizacaoTab } from "../components/preventivaClima/PreventivaClimatizacaoTab.jsx";
 
 const TABS = [
   { value: "atribuicoes", label: "Atribuições" },
   { value: "porGrupo", label: "Por grupo" },
   { value: "pessoas", label: "Pessoas/Grupos" },
+  { value: "climatizacao", label: "Preventiva Climatização" },
 ];
 
 const FILTROS_SITUACAO = [
@@ -27,9 +29,11 @@ export default function Pcm() {
       <div className="page-toolbar">
         <div>
           <h2 style={{ margin: 0, fontSize: 16 }}>PCM</h2>
-          <p className="subtitle">
-            Atribuição e acompanhamento de chamados de Manutenção/Engenharia por pessoa e grupo.
-          </p>
+          {aba !== "climatizacao" && (
+            <p className="subtitle">
+              Atribuição e acompanhamento de chamados de Manutenção/Engenharia por pessoa e grupo.
+            </p>
+          )}
         </div>
       </div>
 
@@ -42,6 +46,7 @@ export default function Pcm() {
       {aba === "atribuicoes" && <PcmAtribuicoesTab situacao={situacaoQuery} />}
       {aba === "porGrupo" && <PcmPorGrupoTab situacao={situacaoQuery} />}
       {aba === "pessoas" && <PcmPessoasTab />}
+      {aba === "climatizacao" && <PreventivaClimatizacaoTab />}
     </div>
   );
 }

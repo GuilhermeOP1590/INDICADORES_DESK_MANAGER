@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { indicadoresRouter } from "./routes/indicadores.js";
 import { pcmRouter } from "./routes/pcm.js";
+import { pcmClimatizacaoRouter, registrarCorpoClimatizacao } from "./routes/pcmClimatizacao.js";
 import { carteirasRouter } from "./routes/carteiras.js";
 import { frotaRouter } from "./routes/frota.js";
 import { notificacoesRouter, criarHandlerDisparo } from "./routes/notificacoes.js";
@@ -28,6 +29,8 @@ const app = express();
 app.use(cors());
 // Comprime (gzip) as respostas: JSON (listas de chamados de vários MB) e estáticos.
 app.use(compression());
+// Antes do express.json global: só o salvar da climatização aceita corpo acima de 100kb.
+registrarCorpoClimatizacao(app, basicAuth);
 app.use(express.json());
 
 // /api/health precisa continuar acessível sem autenticação (health checks do Render não
@@ -43,6 +46,7 @@ app.use(basicAuth);
 
 app.use("/api", indicadoresRouter);
 app.use("/api", pcmRouter);
+app.use("/api", pcmClimatizacaoRouter);
 app.use("/api", carteirasRouter);
 app.use("/api", frotaRouter);
 app.use("/api", notificacoesRouter);

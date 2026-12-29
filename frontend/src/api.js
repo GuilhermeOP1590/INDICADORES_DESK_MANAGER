@@ -86,7 +86,12 @@ async function enviarJson(url, method, body, mensagemErro) {
   try {
     const response = await fetch(url, init);
     const data = await response.json();
-    if (!response.ok) throw new Error(data.erro || mensagemErro);
+    if (!response.ok) {
+      const erro = new Error(data.erro || mensagemErro);
+      // A tela distingue conflito de versão (409) dos demais erros.
+      erro.status = response.status;
+      throw erro;
+    }
     return data;
   } finally {
     invalidarCache();
@@ -377,4 +382,20 @@ export async function enviarTesteNotificacao(id, tipo) {
 
 export function fetchEnviosNotificacao() {
   return getJsonSemCache("/api/notificacoes/envios");
+}
+
+// Preventiva Climatização (PCM). Regras e montagem do corpo em lib/preventivaClima.js.
+export function fetchPreventivaClima(opts) {
+  return getJson("/api/pcm/climatizacao", opts ?? {});
+}
+
+// { config?, lojas?, registros? } -> só o que foi gravado, com as versões novas. Conflito com outra
+// tela chega como erro com `status === 409`.
+export async function salvarPreventivaClima(dados) {
+  return enviarJson("/api/pcm/climatizacao/salvar", "POST", dados, "Falha ao salvar a preventiva");
+}
+
+// Sem cache: a pessoa consulta para saber como o chamado está agora.
+export function fetchChamadoPreventivaClima(cod) {
+  return getJsonSemCache(`/api/pcm/climatizacao/chamado/${encodeURIComponent(cod)}`);
 }
